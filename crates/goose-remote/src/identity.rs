@@ -180,8 +180,10 @@ impl Identity {
     }
 
     /// An identity whose TLS key is held elsewhere, such as in phone hardware.
-    pub fn with_signer(signer: Arc<dyn IdentitySigner>) -> Result<Self> {
-        let relay = Ed25519KeyPair::generate().map_err(|_| anyhow!("key generation failed"))?;
+    /// `relay_seed` must be random and kept, or the relay won't know the device.
+    pub fn with_signer(signer: Arc<dyn IdentitySigner>, relay_seed: &[u8; 32]) -> Result<Self> {
+        let relay = Ed25519KeyPair::from_seed_unchecked(relay_seed)
+            .map_err(|_| anyhow!("relay seed is invalid"))?;
         Self::new(signer, relay)
     }
 

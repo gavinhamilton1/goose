@@ -64,7 +64,7 @@ impl IdentitySigner for Enclave {
 #[tokio::main]
 async fn main() -> Result<()> {
     let helper = std::env::args().nth(1).context("pass the signer path")?;
-    let phone = Identity::with_signer(Arc::new(Enclave::start(&helper)?))?;
+    let phone = Identity::with_signer(Arc::new(Enclave::start(&helper)?), &[7; 32])?;
     let laptop = Identity::generate()?;
     let host = laptop.pin();
     let dir = tempfile::tempdir()?;

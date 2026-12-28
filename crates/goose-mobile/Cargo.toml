@@ -1,0 +1,35 @@
+[package]
+name = "goose-mobile"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "The Rust core of the Gosling mobile apps (prototype)"
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "goose-mobile-bindgen"
+path = "src/bin/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+agent-client-protocol-schema.workspace = true
+anyhow.workspace = true
+goose-remote = { version = "1.65.0", path = "../goose-remote" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "macros"] }
+tokio-util = { workspace = true, features = ["compat", "rt"] }
+uniffi = { version = "0.32", default-features = false, features = ["tokio"] }

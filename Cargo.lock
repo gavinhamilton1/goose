@@ -413,6 +413,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "async-compat"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3293517e7da05b02ea72ba703bf2acc2906a53b2addf2c08fb65de7a90530891"
+dependencies = [
+ "futures-core",
+ "futures-io",
+ "once_cell",
+ "pin-project-lite",
+ "tokio",
+]
+
+[[package]]
 name = "async-compression"
 version = "0.4.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4297,6 +4310,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "goose-mobile"
+version = "1.65.0"
+dependencies = [
+ "agent-client-protocol-schema",
+ "anyhow",
+ "goose-remote",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "uniffi",
+]
+
+[[package]]
 name = "goose-remote"
 version = "1.65.0"
 dependencies = [
@@ -4306,6 +4334,7 @@ dependencies = [
  "clap",
  "fs2",
  "futures",
+ "qrcode",
  "rcgen",
  "rustls",
  "rustls-webpki",
@@ -11137,6 +11166,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f7530ae8efeaaa488622865966763fe0294832779fff80508c36d69c6a874a6a"
 dependencies = [
  "anyhow",
+ "async-compat",
  "bytes",
  "once_cell",
  "static_assertions",

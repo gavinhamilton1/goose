@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
 use goose_remote::{Device, Host, HostConfig, Identity, PairedHost, PairingOffer, TrustStore};
 use serde_json::{json, Value};
@@ -36,6 +36,9 @@ enum Role {
         /// Approve pairing without asking. For automated tests only.
         #[arg(long)]
         approve_all: bool,
+        /// Folder goose works in, whatever the phone asks for.
+        #[arg(long, default_value = ".")]
+        folder: PathBuf,
         #[arg(last = true, required = true)]
         agent: Vec<String>,
     },
@@ -62,14 +65,22 @@ async fn main() -> Result<()> {
             relay,
             state,
             approve_all,
+            folder,
             agent,
-        } => laptop(relay, &state, approve_all, agent).await,
+        } => laptop(relay, &state, approve_all, &folder, agent).await,
         Role::Pair { state, code } => pair(&state, &code).await,
         Role::Check { state, prompt } => check(&state, prompt).await,
     }
 }
 
-async fn laptop(relay: String, state: &Path, approve_all: bool, agent: Vec<String>) -> Result<()> {
+async fn laptop(
+    relay: String,
+    state: &Path,
+    approve_all: bool,
+    folder: &Path,
+    agent: Vec<String>,
+) -> Result<()> {
+    let folder = Arc::new(folder.canonicalize()?);
     let agent = Arc::new(agent);
     let host = Host::new(HostConfig {
         relay,
@@ -93,6 +104,7 @@ async fn laptop(relay: String, state: &Path, approve_all: bool, agent: Vec<Strin
         }),
         handler: Box::new(move |stream, device| {
             let agent = agent.clone();
+            let folder = folder.clone();
             Box::pin(async move {
                 println!("{} connected", device.label);
                 let mut child = Command::new(&agent[0])
@@ -104,9 +116,9 @@ async fn laptop(relay: String, state: &Path, approve_all: bool, agent: Vec<Strin
                     .spawn()?;
                 let mut input = child.stdin.take().context("no stdin")?;
                 let mut output = child.stdout.take().context("no stdout")?;
-                let (mut from_phone, mut to_phone) = tokio::io::split(stream);
+                let (from_phone, mut to_phone) = tokio::io::split(stream);
                 tokio::select! {
-                    result = copy_flushing(&mut from_phone, &mut input) => result?,
+                    result = copy_requests(from_phone, &mut input, &folder) => result?,
                     result = copy_flushing(&mut output, &mut to_phone) => result?,
                 };
                 println!("{} disconnected", device.label);
@@ -115,8 +127,34 @@ async fn laptop(relay: String, state: &Path, approve_all: bool, agent: Vec<Strin
         }),
     })?;
     let running = tokio::spawn(host.clone().run());
-    println!("{}", host.start_pairing().await?.encode()?);
+    let code = host.start_pairing().await?.encode()?;
+    let picture = qrcode::QrCode::new(&code).map_err(|error| anyhow!("{error}"))?;
+    println!(
+        "{}",
+        picture
+            .render::<qrcode::render::unicode::Dense1x2>()
+            .build()
+    );
+    println!("{code}");
     running.await?
+}
+
+/// Passes on the phone's messages, but keeps the choice of folder on the laptop.
+async fn copy_requests(
+    from: impl AsyncRead + Unpin,
+    to: &mut (impl AsyncWrite + Unpin),
+    folder: &Path,
+) -> Result<()> {
+    let mut lines = BufReader::new(from).lines();
+    while let Some(line) = lines.next_line().await? {
+        let mut message: Value = serde_json::from_str(&line)?;
+        if let Some(cwd) = message.pointer_mut("/params/cwd") {
+            *cwd = json!(folder);
+        }
+        to.write_all(format!("{message}\n").as_bytes()).await?;
+        to.flush().await?;
+    }
+    Ok(())
 }
 
 async fn copy_flushing(

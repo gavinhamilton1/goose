@@ -42,6 +42,12 @@ pub struct RelayClosed {
     pub reason: String,
 }
 
+impl RelayClosed {
+    pub const UNAUTHORIZED: u16 = 4003;
+    pub const HOST_OFFLINE: u16 = 4004;
+    pub const REVOKED: u16 = 4011;
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Role<'a> {
     Control,

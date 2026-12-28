@@ -4,7 +4,7 @@
 
 *Placeholder logo. The final design comes later.*
 
-Status: proposal, 2026-12-28, based on `develop` at `250d77def`. A phase 0 prototype of the relay and laptop side exists (section 8); the rest is not built.
+Status: proposal, 2026-12-28, based on `develop` at `250d77def`. A phase 0 prototype of the relay, the laptop side and a small iPhone app exists (section 8); the rest is not built.
 
 **Goal:** Gosling, an iOS and Android app that controls goose running on your laptop or PC from anywhere, bridged by Cloudflare Workers, with security as the first constraint. It is planned as a **public release**, run as a hosted service.
 
@@ -28,7 +28,7 @@ Electron windows (React) --WebSocket/TLS, 127.0.0.1--> goose serve (Rust) --> ag
 | Area | Finding | Consequence |
 |---|---|---|
 | Control API | Standard ACP plus 115 `_goose/unstable/*` methods: sessions, providers, extensions, recipes, schedules, skills, apps, local models, dictation, voice | Most features need UI work, not new backend APIs |
-| Typed client | `ui/goose-acp-client` is generated TypeScript | Reusable in a TypeScript mobile app |
+| Typed client | Generated TypeScript in `ui/goose-acp-client`; the same message types in Rust in `goose-acp-types` | The Rust types can be shared by both mobile apps |
 | Remote access | `crates/goose-roaming`: peer-to-peer ACP over iroh, with key allowlists and live revocation. Opt-in build, not in releases | Reuse its stream interface and trust-book pattern |
 | Earlier mobile tunnel | Removed from Desktop; docs say it is no longer available | No current pairing flow to extend |
 | Authentication | One shared secret, also accepted as a `?token=` URL parameter | Must never be exposed to the internet or given to a phone |
@@ -62,11 +62,11 @@ These also improve the desktop alone, for example by letting a run survive a win
 ```
  PHONE                         CLOUDFLARE                      LAPTOP / PC
 +---------------------+     +---------------------+     +--------------------------+
-| React Native UI     |     | Worker              |     | goose-remote (new crate) |
-| goose-acp-client    |     |  auth, rate limits  |     |  inner TLS endpoint      |
+| SwiftUI / Compose   |     | Worker              |     | goose-remote (new crate) |
+| native UI           |     |  auth, rate limits  |     |  inner TLS endpoint      |
 |---------------------|     |---------------------|     |  device trust book       |
 | Rust core (UniFFI)  | WSS | Durable Object      | WSS |  policy gate + step-up   |
-|  inner TLS 1.3      |<===>|  one per laptop     |<===>|  audit log               |
+|  ACP, inner TLS 1.3 |<===>|  one per laptop     |<===>|  audit log               |
 |---------------------|     |  joins two sockets  |     |--------------------------|
 | Secure Enclave /    |     |---------------------|     | goose serve              |
 | Android Keystore    |     | Push sender         |     |  sessions, tools, models |
@@ -88,7 +88,16 @@ These also improve the desktop alone, for example by letting a run survive a win
 A new crate, `crates/goose-remote`, runs inside `goose serve` behind a `--remote` flag. It connects to the server in-process through the same kind of stream interface as `AcpStreamServer`, so the localhost port and shared secret are never exposed. Desktop gets a **Remote access** page with pairing, devices, permissions, activity and an off switch. It is **off by default**.
 
 ### 4.3 Mobile
-React Native with TypeScript, for one codebase that reuses `goose-acp-client` and ports logic from the desktop's `src/acp` layer. Transport, cryptography and pairing live in one Rust library with Swift and Kotlin bindings. The repo already uses UniFFI in `oi-kit-bindings`. Screens are redesigned for phones, not copied from Electron.
+Two native apps over one shared Rust core.
+
+| Layer | iPhone | Android |
+|---|---|---|
+| Screens, camera, biometrics, notifications, hardware keys | Swift, SwiftUI | Kotlin, Jetpack Compose |
+| Pairing, encryption, reconnection, ACP | `goose-remote` and `goose-mobile` (Rust, bound with UniFFI) | The same Rust code |
+
+- **Why native:** direct use of hardware keys, biometrics, push and lock screen progress, with no JavaScript runtime or npm dependency tree in an app that can control a computer.
+- **Why shared Rust:** pairing and encryption get one implementation, one test suite and one review, and match the laptop exactly. The private key stays in phone hardware; Rust only asks for signatures.
+- **Cost:** every screen is built, tested and maintained twice. Build each feature on iPhone first, then Android, against one shared set of test scenarios. Move chat state into the core only if two copies become a problem.
 
 ### 4.4 Alternatives considered
 
@@ -176,7 +185,7 @@ Push contains only a generic message and an opaque ID. Apple, Google and the rel
 | Local model download and settings | Yes | Phone controls it; models stay on the laptop |
 | Dictation | Yes | Record on phone, transcribe through the laptop |
 | Live voice | Yes, WebRTC | Phone connects media to the voice provider; signalling uses our channel. **This audio bypasses our inner TLS** |
-| MCP Apps | Partly; UI proxy is loopback-only | Isolated WebView with no access to keys or the native bridge. Needs its own review |
+| MCP Apps | Partly; UI proxy is loopback-only | Isolated web view with no access to keys or the native app. Needs its own review |
 | Provider sign-in | Partly | Device code works remotely; browser callbacks may need the laptop |
 | Folder and file pickers, git worktrees, `.goosehints`, recent folders | Electron-only | New typed host methods limited to allowed roots |
 | Desktop settings, keep-awake, restart backend | Electron-only | Small allowlisted bridge to Electron |
@@ -272,7 +281,7 @@ Each phase ends at a gate; do not start the next until it passes.
 
 **Phase 0: prove the risky parts**
 - Inner TLS through a Durable Object, using hardware keys, on a real iPhone and Android phone over cellular.
-- `goose-acp-client` running in React Native, including its streaming needs.
+- The Rust core running inside native iPhone and Android apps, including streaming.
 - Ask Apple about 4.2.7, and the goose stewards about the Gosling name and whether they want this upstream. Run a trademark search before paying for final logo work.
 - *Gate:* both prototypes work, reconnection is reliable, and cost and latency are measured. No app work beyond the prototype until there is an acceptable reading on 4.2.7. If inner TLS with hardware keys fails, revisit iroh.
 
@@ -284,19 +293,23 @@ Each phase ends at a gate; do not start the next until it passes.
 | Can it carry goose? | Yes. Installed goose 1.64.0 was paired, listed and prompted through the live relay, using a fake model |
 | Can the identity key live in hardware? | Yes on this Mac's Secure Enclave (under 10 ms per connection). iPhone and Android not tested |
 | Do the protections hold? | All automated tests pass. Removing each of 12 protections in turn made a test fail |
+| Does the Rust core run in a native iPhone app? | Yes, in the Simulator: pairing, streamed replies, approvals, stop and reconnect all worked with goose 1.64.0. It compiles for a real iPhone at about 8 MB, but hasn't run on one |
 | Does it survive idling and dropouts? | Yes. A connection worked after 35 idle seconds, and a phone got back in about 1 second after the laptop returned |
 | Speed over the internet | Connect 0.7-0.9 s; round trip 75-150 ms, crossing the internet four times; 8 MiB each way in about 7 s |
 
 The two ends shared one home connection, so cellular results will differ.
 
-Still open: real phones, cellular, resuming a task mid-stream (needs phase 1), cost, React Native, and the questions for Apple and the goose stewards.
+Still open: real phones, cellular, resuming a task mid-stream (needs phase 1), cost, and the questions for Apple and the goose stewards.
 
 Learned while building:
 - Flow control needs its own path, because two busy endpoints otherwise deadlock.
 - An endpoint must wait for the close to be acknowledged, or the last data is lost. This appeared only on a real network.
 - Each connection makes the laptop open a second socket on demand. Keeping a spare one open would probably cut connection time; measure this in phase 2.
 - A new `workers.dev` address returned some 404s for the first minutes. Clients should treat an unexpected 404 as temporary.
-- Mobile code should reuse this Rust library, not reimplement it.
+- The official ACP Rust library doesn't build for iOS, because it also starts agent processes. `goose-mobile` uses only its message types.
+- The laptop, not the phone, sets the folder goose works in.
+- goose asks for approval only in a mode that requires it. The remote default must not be `Auto`.
+- The pairing QR code is dense. Encoding the keys as bytes rather than hex text would shrink it.
 
 **Phase 1: goose foundation**
 - Shared backend, detached runs, event replay, multi-client approvals.
@@ -349,14 +362,14 @@ Learned while building:
 
 ## 10. Decisions
 
-**Made:** public release, using a hosted Cloudflare relay. The mobile app is called **Gosling**, with its own logo to be designed later.
+**Made:** public release, using a hosted Cloudflare relay. The mobile app is called **Gosling**, with its own logo to be designed later. The apps are native (Swift and Kotlin) over a shared Rust core.
 
 **Still needed**
 1. **Upstream or separate product?** Upstream reaches more users but needs maintainer agreement. Separate gives control but needs a maintained goose build. Gosling's own name works either way.
 2. **Who operates it?** A company or individual must hold the store accounts, contracts and legal responsibility.
 3. **Default role:** the plan assumes Full control with step-up. For the public, Operator by default with an upgrade on the laptop is safer, and is my recommendation.
 4. **Free or paid?** The plan assumes free with limits at launch.
-5. **Code location:** assumed `crates/goose-remote`, `ui/mobile`, `services/remote-relay`.
+5. **Code location:** assumed `crates/goose-remote`, `crates/goose-mobile`, `ui/mobile/{ios,android}`, `services/remote-relay`.
 
 ## Sources
 
