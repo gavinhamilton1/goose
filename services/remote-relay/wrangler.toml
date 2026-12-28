@@ -1,0 +1,27 @@
+name = "goose-remote-relay"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[[durable_objects.bindings]]
+name = "RELAY_ROOM"
+class_name = "RelayRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]
+
+# Temporary public deployment for phase 0 measurements: `wrangler deploy --env phase0`.
+# It has no accounts or usage limits, so delete it when testing ends.
+[env.phase0]
+name = "gosling-relay-phase0"
+workers_dev = true
+preview_urls = false
+
+[[env.phase0.durable_objects.bindings]]
+name = "RELAY_ROOM"
+class_name = "RelayRoom"
+
+[[env.phase0.migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]
