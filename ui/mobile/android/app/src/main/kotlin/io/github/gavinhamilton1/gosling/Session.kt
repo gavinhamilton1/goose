@@ -1,0 +1,237 @@
+package io.github.gavinhamilton1.gosling
+
+import android.app.Application
+import android.content.Context
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import gosling.core.Connection
+import gosling.core.Event
+import gosling.core.PairedLaptop
+import gosling.core.Phone
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class ChatItem(
+    val kind: Kind,
+    val text: String,
+    val id: String = UUID.randomUUID().toString(),
+) {
+    enum class Kind { USER, GOOSE, TOOL_RUNNING, TOOL_SUCCEEDED, TOOL_FAILED, NOTICE }
+}
+
+data class Approval(val id: String, val title: String, val details: String)
+
+sealed interface Status {
+    data object Disconnected : Status
+    data object Connecting : Status
+    data class Connected(val agent: String) : Status
+}
+
+/** The pairing with a laptop, and the live conversation with goose on it. */
+class Session(application: Application) : AndroidViewModel(application) {
+    private val saved = application.getSharedPreferences("laptop", Context.MODE_PRIVATE)
+
+    var laptop by mutableStateOf(load())
+        private set
+    var status by mutableStateOf<Status>(Status.Disconnected)
+        private set
+    var isPairing by mutableStateOf(false)
+        private set
+    var pairingCode by mutableStateOf<String?>(null)
+        private set
+    var isWorking by mutableStateOf(false)
+        private set
+    var problem by mutableStateOf<String?>(null)
+    val items = mutableStateListOf<ChatItem>()
+    val approvals = mutableStateListOf<Approval>()
+
+    private var phone: Phone? = null
+    private var connection: Connection? = null
+    private var chat: String? = null
+
+    fun pair(code: String) {
+        if (isPairing) return
+        isPairing = true
+        problem = null
+        viewModelScope.launch {
+            try {
+                val screen = object : gosling.core.PairingScreen {
+                    override fun showCode(code: String) {
+                        viewModelScope.launch { pairingCode = code }
+                    }
+                }
+                val paired = openPhone().pair(code, screen)
+                save(paired)
+                laptop = paired
+            } catch (error: Exception) {
+                problem = explain(error)
+            } finally {
+                isPairing = false
+                pairingCode = null
+            }
+            connect()
+        }
+    }
+
+    fun connect() {
+        val laptop = laptop ?: return
+        if (status != Status.Disconnected) return
+        status = Status.Connecting
+        problem = null
+        viewModelScope.launch {
+            val opened = try {
+                openPhone().connect(laptop)
+            } catch (error: Exception) {
+                status = Status.Disconnected
+                problem = explain(error)
+                return@launch
+            }
+            if (this@Session.laptop != laptop) return@launch opened.close()
+            connection = opened
+            status = Status.Connected("goose ${opened.agent().version}")
+            follow(opened)
+        }
+    }
+
+    fun send(text: String) {
+        val connection = connection ?: return
+        if (isWorking) return
+        isWorking = true
+        items += ChatItem(ChatItem.Kind.USER, text)
+        viewModelScope.launch {
+            try {
+                val chat = chat ?: connection.startChat().also { chat = it }
+                connection.sendPrompt(chat, text)
+            } catch (error: Exception) {
+                isWorking = false
+                notice(explain(error))
+            }
+        }
+    }
+
+    fun answer(approval: Approval, allow: Boolean) {
+        approvals.removeAll { it.id == approval.id }
+        attempt { answer(approval.id, allow) }
+    }
+
+    fun stop() {
+        val chat = chat ?: return
+        approvals.clear()
+        attempt { stop(chat) }
+    }
+
+    /**
+     * Forgets the laptop here. The laptop still lists this phone until its owner
+     * removes it there.
+     */
+    fun forget() {
+        connection?.disconnect()
+        save(null)
+        laptop = null
+        items.clear()
+        problem = null
+        status = Status.Disconnected
+    }
+
+    override fun onCleared() {
+        connection?.disconnect()
+    }
+
+    private fun attempt(action: Connection.() -> Unit) {
+        try {
+            connection?.action()
+        } catch (error: Exception) {
+            notice(explain(error))
+        }
+    }
+
+    private suspend fun openPhone(): Phone = phone ?: withContext(Dispatchers.IO) {
+        Phone(PhoneIdentity(), relaySeed(getApplication()), "${Build.MANUFACTURER} ${Build.MODEL}")
+    }.also { phone = it }
+
+    private suspend fun follow(opened: Connection) {
+        while (true) handle(opened.nextEvent() ?: break)
+        opened.close()
+        if (connection !== opened) return
+        if (isWorking) notice("The connection was lost, so goose stopped working on this.")
+        connection = null
+        chat = null
+        approvals.clear()
+        isWorking = false
+        status = Status.Disconnected
+    }
+
+    private fun handle(event: Event) {
+        when (event) {
+            is Event.Text -> {
+                val last = items.lastOrNull()
+                if (last?.kind == ChatItem.Kind.GOOSE) {
+                    items[items.lastIndex] = last.copy(text = last.text + event.text)
+                } else {
+                    items += ChatItem(ChatItem.Kind.GOOSE, event.text)
+                }
+            }
+            is Event.ToolStarted ->
+                items += ChatItem(ChatItem.Kind.TOOL_RUNNING, event.title, event.id)
+            is Event.ToolFinished -> {
+                val kind = if (event.succeeded) {
+                    ChatItem.Kind.TOOL_SUCCEEDED
+                } else {
+                    ChatItem.Kind.TOOL_FAILED
+                }
+                val index = items.indexOfLast { it.id == event.id }
+                if (index >= 0) items[index] = items[index].copy(kind = kind)
+            }
+            is Event.ApprovalNeeded ->
+                approvals += Approval(event.id, event.title, event.details)
+            is Event.Finished -> {
+                turnEnded()
+                if (event.reason == "Cancelled") notice("Stopped.")
+            }
+            is Event.Failed -> {
+                turnEnded()
+                notice(event.message)
+            }
+        }
+    }
+
+    private fun turnEnded() {
+        isWorking = false
+        approvals.clear()
+    }
+
+    private fun notice(text: String) {
+        items += ChatItem(ChatItem.Kind.NOTICE, text)
+    }
+
+    private fun explain(error: Exception): String {
+        if (error is CancellationException) throw error
+        return error.message ?: error.toString()
+    }
+
+    /** Public keys and an address, nothing secret. */
+    private fun load(): PairedLaptop? {
+        val relay = saved.getString("relay", null) ?: return null
+        val id = saved.getString("id", null) ?: return null
+        val pin = saved.getString("pin", null) ?: return null
+        return PairedLaptop(relay, id, pin)
+    }
+
+    private fun save(laptop: PairedLaptop?) = saved.edit {
+        clear()
+        if (laptop != null) {
+            putString("relay", laptop.relay)
+            putString("id", laptop.hostId)
+            putString("pin", laptop.hostPin)
+        }
+    }
+}

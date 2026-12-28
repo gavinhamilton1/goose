@@ -1,0 +1,8 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+
+# The repository ignores jars, but gradlew needs this one.
+!gradle/wrapper/gradle-wrapper.jar

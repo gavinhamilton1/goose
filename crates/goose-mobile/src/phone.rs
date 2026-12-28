@@ -86,7 +86,8 @@ impl Phone {
         code: String,
         screen: Arc<dyn PairingScreen>,
     ) -> Result<PairedLaptop, GoslingError> {
-        let offer = PairingOffer::decode(&code)?;
+        let offer = PairingOffer::decode(&code)
+            .map_err(|_| anyhow!("That isn't a complete Gosling pairing code."))?;
         let (host, _stream) = self
             .device
             .pair(&offer, |code| screen.show_code(code))

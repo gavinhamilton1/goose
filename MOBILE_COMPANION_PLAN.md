@@ -4,7 +4,7 @@
 
 *Placeholder logo. The final design comes later.*
 
-Status: proposal, 2026-12-28, based on `develop` at `250d77def`. A phase 0 prototype of the relay, the laptop side and a small iPhone app exists (section 8); the rest is not built.
+Status: proposal, 2026-12-28, based on `develop` at `250d77def`. Phase 0 prototypes of the relay, the laptop side and small iPhone and Android apps exist (section 8); the rest is not built.
 
 **Goal:** Gosling, an iOS and Android app that controls goose running on your laptop or PC from anywhere, bridged by Cloudflare Workers, with security as the first constraint. It is planned as a **public release**, run as a hosted service.
 
@@ -294,6 +294,7 @@ Each phase ends at a gate; do not start the next until it passes.
 | Can the identity key live in hardware? | Yes on this Mac's Secure Enclave (under 10 ms per connection). iPhone and Android not tested |
 | Do the protections hold? | All automated tests pass. Removing each of 12 protections in turn made a test fail |
 | Does the Rust core run in a native iPhone app? | Yes, in the Simulator: pairing, streamed replies, approvals, stop and reconnect all worked with goose 1.64.0. It compiles for a real iPhone at about 8 MB, but hasn't run on one |
+| Does the same core run in a native Android app? | Yes, in an Android 16 emulator, with the same results as iPhone. It hasn't run on a real phone |
 | Does it survive idling and dropouts? | Yes. A connection worked after 35 idle seconds, and a phone got back in about 1 second after the laptop returned |
 | Speed over the internet | Connect 0.7-0.9 s; round trip 75-150 ms, crossing the internet four times; 8 MiB each way in about 7 s |
 
@@ -309,6 +310,7 @@ Learned while building:
 - The official ACP Rust library doesn't build for iOS, because it also starts agent processes. `goose-mobile` uses only its message types.
 - The laptop, not the phone, sets the folder goose works in.
 - goose asks for approval only in a mode that requires it. The remote default must not be `Auto`.
+- Android scanning goes through Google Play services, which sees the single-use pairing code. Before launch, decide whether to accept that or scan inside the app, which also covers phones without Google services.
 - The pairing QR code is dense. Encoding the keys as bytes rather than hex text would shrink it.
 
 **Phase 1: goose foundation**
