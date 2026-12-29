@@ -324,3 +324,24 @@ async fn connection_timings() {
     println!("connect median {:?}, worst {:?}", connects[6], connects[11]);
     println!("round trip median {:?}, p95 {:?}", trips[60], trips[114]);
 }
+
+#[tokio::test]
+async fn a_phone_is_told_when_the_relay_limits_it() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay = format!("ws://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        assert!(socket.read(&mut [0; 4096]).await.unwrap() > 0);
+        let reply = b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n";
+        socket.write_all(reply).await.unwrap();
+    });
+    let laptop = Identity::generate().unwrap();
+    let host = PairedHost {
+        relay,
+        host_id: laptop.host_id(),
+        host_pin: laptop.pin().to_string(),
+    };
+    let phone = Device::new(Identity::generate().unwrap(), "Phone");
+    let error = phone.connect(&host).await.unwrap_err();
+    assert_eq!(close_code(&error), Some(RelayClosed::BUSY));
+}

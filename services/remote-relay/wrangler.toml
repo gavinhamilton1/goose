@@ -7,12 +7,26 @@ workers_dev = false
 name = "RELAY_ROOM"
 class_name = "RelayRoom"
 
+[[durable_objects.bindings]]
+name = "ADDRESS_GUARD"
+class_name = "AddressGuard"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayRoom"]
 
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["AddressGuard"]
+
+# A rough outer filter for large floods. AddressGuard does the exact counting.
+[[ratelimits]]
+name = "CONNECTIONS_PER_ADDRESS"
+namespace_id = "8797001"
+simple = { limit = 240, period = 60 }
+
 # Temporary public deployment for phase 0 measurements: `wrangler deploy --env phase0`.
-# It has no accounts or usage limits, so delete it when testing ends.
+# It has no accounts, so delete it when testing ends.
 [env.phase0]
 name = "gosling-relay-phase0"
 workers_dev = true
@@ -22,6 +36,19 @@ preview_urls = false
 name = "RELAY_ROOM"
 class_name = "RelayRoom"
 
+[[env.phase0.durable_objects.bindings]]
+name = "ADDRESS_GUARD"
+class_name = "AddressGuard"
+
 [[env.phase0.migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayRoom"]
+
+[[env.phase0.migrations]]
+tag = "v2"
+new_sqlite_classes = ["AddressGuard"]
+
+[[env.phase0.ratelimits]]
+name = "CONNECTIONS_PER_ADDRESS"
+namespace_id = "8797002"
+simple = { limit = 240, period = 60 }

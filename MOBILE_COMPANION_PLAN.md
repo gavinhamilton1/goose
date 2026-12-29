@@ -229,6 +229,20 @@ Starting values to tune during beta, enforced in Durable Objects:
 | Relay traffic | 5 GB per account per month |
 | Push | 60 per hour per phone, with similar events combined |
 
+**In the test relay now** (no accounts yet, so these are per address or per laptop):
+
+| Limit | Value |
+|---|---|
+| New connections, per address | 120 at once, then 2 a second. One IPv6 /64 counts as one address |
+| Connections not yet signed in, per laptop | 16. The oldest is dropped, so strangers can't lock the owner out |
+| Signed-in connections, per laptop | 24 |
+| Messages, per laptop | 20,000 at once, then 50 a second |
+| Traffic, per laptop | 64 MiB at once, then 128 KiB a second |
+| Laptop's messages to the relay itself | 60 at once, then 1 a second |
+| Data kept for an absent laptop | 1 hour |
+
+Durable Objects do the counting, one per address and one per laptop. Cloudflare's built-in rate limiter is only a rough outer filter: set to 240 a minute, it let through 700 connections in 29 seconds (measured 2026-12-29). Even refused requests use the Worker's own request allowance, so **production needs a custom domain** with firewall rules that act before the Worker; `workers.dev` can't have them.
+
 At a limit, slow down or refuse new connections with a clear message. Do not cut off a stop command: reserve capacity for cancel and revoke.
 
 ### 7.3 Abuse handling

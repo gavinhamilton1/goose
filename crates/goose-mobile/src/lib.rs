@@ -29,6 +29,9 @@ impl From<anyhow::Error> for GoslingError {
         {
             Some(RelayClosed::HOST_OFFLINE) => Self::LaptopOffline,
             Some(RelayClosed::UNAUTHORIZED | RelayClosed::REVOKED) => Self::NotAccepted,
+            Some(RelayClosed::BUSY) => {
+                Self::Failed("The relay is limiting traffic. Try again in a minute.".into())
+            }
             _ => Self::Failed(format!("{error:#}")),
         }
     }

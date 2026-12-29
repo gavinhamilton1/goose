@@ -1,8 +1,18 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
-import worker from '../src/index';
+import { Budget } from '../src/budget';
+import { CONNECTIONS } from '../src/guard';
+import worker, { addressGroup } from '../src/index';
 import type { Env } from '../src/index';
-import { CLOSE, HANDSHAKE_TIMEOUT_MS, MAX_FRAME_BYTES, MAX_SOCKETS } from '../src/room';
+import {
+  CLOSE,
+  CONTROL_MESSAGES,
+  FORGET_AFTER_MS,
+  HANDSHAKE_TIMEOUT_MS,
+  MAX_FRAME_BYTES,
+  MAX_PENDING,
+  MAX_SOCKETS,
+} from '../src/room';
 
 const testEnv = env as unknown as Env;
 const hex = (bytes: ArrayBuffer) =>
@@ -23,8 +33,20 @@ async function keys(): Promise<Keys> {
   return { pair, key: hex(raw), hostId: hex(await crypto.subtle.digest('SHA-256', raw)) };
 }
 
-const call = (path: string, headers: Record<string, string> = { Upgrade: 'websocket' }) =>
-  worker.fetch(new Request(`https://relay.test${path}`, { headers }), testEnv);
+const call = (path: string, headers: Record<string, string> = { Upgrade: 'websocket' }) => {
+  // A new address each time, so tests don't use up each other's allowance.
+  const from = { 'CF-Connecting-IP': crypto.randomUUID(), ...headers };
+  return worker.fetch(new Request(`https://relay.test${path}`, { headers: from }), testEnv);
+};
+
+const roomOf = (host: { hostId: string }) =>
+  testEnv.RELAY_ROOM.get(testEnv.RELAY_ROOM.idFromName(host.hostId));
+
+/** Leaves this much of a laptop's allowance. */
+const leave = (host: Keys, budget: 'messages' | 'bytes', left: number) =>
+  runInDurableObject(roomOf(host), (room) => {
+    Object.assign((room as unknown as Record<string, object>)[budget], { left, at: Date.now() });
+  });
 
 class Client {
   private queue: unknown[] = [];
@@ -219,7 +241,7 @@ describe('limits', () => {
     const { hostId } = await keys();
     const idle = await open(`/v1/hosts/${hostId}/control`);
     await idle.next();
-    const room = testEnv.RELAY_ROOM.get(testEnv.RELAY_ROOM.idFromName(hostId));
+    const room = roomOf({ hostId });
     await runInDurableObject(room, (_, state) => {
       for (const ws of state.getWebSockets()) {
         const a = ws.deserializeAttachment();
@@ -230,9 +252,184 @@ describe('limits', () => {
     expect(await idle.next()).toEqual({ closed: CLOSE.timeout });
   });
 
-  it('caps sockets per laptop', async () => {
-    const { hostId } = await keys();
-    for (let i = 0; i < MAX_SOCKETS; i++) await open(`/v1/hosts/${hostId}/control`);
-    expect((await call(`/v1/hosts/${hostId}/control`)).status).toBe(429);
+  it('lets the owner in while strangers flood the laptop', async () => {
+    const [host, device] = [await keys(), await keys()];
+    const strangers = [];
+    for (let i = 0; i < MAX_PENDING * 3; i++) {
+      strangers.push(await open(`/v1/hosts/${host.hostId}/control`));
+    }
+    await strangers[0].next();
+    expect(await strangers[0].next()).toEqual({ closed: CLOSE.busy });
+    await runInDurableObject(roomOf(host), (_, state) => {
+      const waiting = state.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN);
+      expect(waiting.length).toBe(MAX_PENDING);
+    });
+    const control = await online(host, [device]);
+    const { phone, leg } = await spliced(host, control, device);
+    for (let i = 0; i < MAX_PENDING * 2; i++) await open(`/v1/hosts/${host.hostId}/device`);
+    phone.ws.send(Uint8Array.of(0, 7));
+    expect(new Uint8Array(await leg.next<ArrayBuffer>())).toEqual(Uint8Array.of(0, 7));
+  });
+
+  it('caps signed-in sockets per laptop', async () => {
+    const [host, device] = [await keys(), await keys()];
+    const control = await online(host, [device]);
+    for (let used = 1; used + 2 <= MAX_SOCKETS; used += 2) await spliced(host, control, device);
+    const phone = await open(`/v1/hosts/${host.hostId}/device`);
+    await auth(phone, 'device', host.hostId, device);
+    expect(await phone.next()).toEqual({ closed: CLOSE.busy });
+  });
+
+  it.each([
+    ['messages', 1],
+    ['bytes', 10],
+  ] as const)('stops a laptop that has used up its %s', async (budget, left) => {
+    const [host, device] = [await keys(), await keys()];
+    const control = await online(host, [device]);
+    const { phone, leg } = await spliced(host, control, device);
+    await leave(host, budget, left);
+    phone.ws.send(Uint8Array.of(0, 1));
+    expect(new Uint8Array(await leg.next<ArrayBuffer>())).toEqual(Uint8Array.of(0, 1));
+    phone.ws.send(new Uint8Array(1000));
+    expect(await phone.next()).toEqual({ closed: CLOSE.busy });
+    expect(await leg.next()).toEqual({ closed: CLOSE.busy });
+
+    const again = await open(`/v1/hosts/${host.hostId}/device`);
+    await auth(again, 'device', host.hostId, device);
+    expect(await again.next()).toEqual({ closed: CLOSE.busy });
+
+    await leave(host, budget, 50_000_000);
+    await spliced(host, control, device);
+  });
+
+  it('limits messages from the laptop to the relay', async () => {
+    const control = await online(await keys());
+    for (let i = 1; i < CONTROL_MESSAGES.burst; i++) {
+      control.ws.send(JSON.stringify({ t: 'devices', keys: [] }));
+      expect(await control.next()).toEqual({ t: 'devices_ok' });
+    }
+    control.ws.send(JSON.stringify({ t: 'devices', keys: [] }));
+    expect(await control.next()).toEqual({ closed: CLOSE.busy });
+  });
+
+  it('forgets an absent laptop, but not one that is online', async () => {
+    const [host, device] = [await keys(), await keys()];
+    const control = await online(host, [device]);
+    const room = roomOf(host);
+    const stored = () =>
+      runInDurableObject(room, (_, state) => [...state.storage.kv.list()].map(([key]) => key));
+    await runInDurableObject(room, (_, state) => state.storage.setAlarm(Date.now() + 60_000));
+    await runDurableObjectAlarm(room);
+    expect(await stored()).toContain('devices');
+
+    control.ws.close(1000);
+    await vi.waitFor(async () => expect(await stored()).toContain('forgetAt'));
+    await runInDurableObject(room, async (_, state) => {
+      expect(await state.storage.getAlarm()).toBeGreaterThan(Date.now() + FORGET_AFTER_MS / 2);
+      state.storage.kv.put('forgetAt', Date.now());
+    });
+    await runDurableObjectAlarm(room);
+    expect(await stored()).toEqual([]);
+
+    const phone = await open(`/v1/hosts/${host.hostId}/device`);
+    await auth(phone, 'device', host.hostId, device);
+    expect(await phone.next()).toEqual({ closed: CLOSE.hostOffline });
+    const back = await online(host, [device]);
+    await spliced(host, back, device);
+    back.ws.close(1000);
+    await vi.waitFor(async () => expect(await stored()).toContain('forgetAt'));
+    await online(host, [device]);
+    expect(await stored()).not.toContain('forgetAt');
+  });
+
+  it('limits connections per address without waking the laptop', async () => {
+    const flood = async (address: string) => {
+      const { hostId } = await keys();
+      return call(`/v1/hosts/${hostId}/control`, {
+        Upgrade: 'websocket',
+        'CF-Connecting-IP': address,
+      });
+    };
+    let refused = 0;
+    for (let i = 0; i < 200; i++) {
+      const { status } = await flood(`2001:db8::${i.toString(16)}`);
+      if (status === 429) refused++;
+    }
+    expect(200 - refused).toBeGreaterThanOrEqual(CONNECTIONS.burst);
+    expect(200 - refused).toBeLessThan(CONNECTIONS.burst + 10);
+    expect((await flood('2001:db8:0:1::')).status).toBe(101);
+
+    const guard = testEnv.ADDRESS_GUARD.get(testEnv.ADDRESS_GUARD.idFromName('2001:db8:0:0'));
+    await runInDurableObject(guard, async (guard, state) => {
+      expect(await guard.admit()).toBe(false);
+      Object.assign((guard as unknown as { connections: object }).connections, { left: 100 });
+      expect(await state.storage.getAlarm()).not.toBeNull();
+    });
+    // Still refused without asking the guard, which would now say yes.
+    expect((await flood('2001:db8::1')).status).toBe(429);
+
+    await runDurableObjectAlarm(guard);
+    const stored = () => runInDurableObject(guard, (_, s) => [...s.storage.kv.list()].length);
+    expect(await stored()).toBe(1);
+    await runInDurableObject(guard, (guard) => {
+      Object.assign((guard as unknown as { connections: object }).connections, { left: 120 });
+    });
+    await runDurableObjectAlarm(guard);
+    expect(await stored()).toBe(0);
+  });
+
+  it('refuses connections when it cannot count them', async () => {
+    const broken = { idFromName: () => '', get: () => ({ admit: () => Promise.reject('down') }) };
+    const request = new Request(`https://relay.test/v1/hosts/${'c'.repeat(64)}/control`, {
+      headers: { Upgrade: 'websocket', 'CF-Connecting-IP': '192.0.2.9' },
+    });
+    const withBroken = { ...testEnv, ADDRESS_GUARD: broken } as unknown as Env;
+    expect((await worker.fetch(request, withBroken)).status).toBe(429);
+  });
+
+  it('counts one IPv6 network as one address', () => {
+    expect(addressGroup('192.0.2.1')).toBe('192.0.2.1');
+    expect(addressGroup('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2');
+    expect(addressGroup('2001:db8:1:2::9')).toBe('2001:db8:1:2');
+    expect(addressGroup('2001:0db8:1:2:ffff::')).toBe('2001:db8:1:2');
+    expect(addressGroup('2001:db8::1')).toBe('2001:db8:0:0');
+    expect(addressGroup('::1')).toBe('0:0:0:0');
+  });
+});
+
+describe('budget', () => {
+  const rate = { burst: 100, perSecond: 10 };
+  const store = () => {
+    const values = new Map<string, unknown>();
+    return {
+      get: (key: string) => values.get(key),
+      put: (key: string, value: unknown) => void values.set(key, value),
+    } as unknown as SyncKvStorage;
+  };
+
+  it('refills over time, up to the burst', () => {
+    vi.useFakeTimers();
+    try {
+      const budget = new Budget(store(), 'b', rate);
+      expect(budget.spend(100)).toBe(true);
+      expect(budget.spend(1)).toBe(false);
+      vi.advanceTimersByTime(400);
+      expect(budget.hasReserve()).toBe(false);
+      vi.advanceTimersByTime(100);
+      expect(budget.hasReserve()).toBe(true);
+      expect(budget.spend(6)).toBe(false);
+      vi.advanceTimersByTime(3_600_000);
+      expect(budget.spend(101)).toBe(false);
+      expect(budget.spend(100)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('survives hibernation', () => {
+    const saved = store();
+    const before = new Budget(saved, 'b', rate);
+    for (let i = 0; i < 99; i++) before.spend(1);
+    expect(new Budget(saved, 'b', rate).spend(10)).toBe(false);
   });
 });

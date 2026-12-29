@@ -16,7 +16,7 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
-use tokio_tungstenite::tungstenite::{Bytes, Message};
+use tokio_tungstenite::tungstenite::{self, Bytes, Message};
 use tokio_tungstenite::{
     connect_async_tls_with_config, Connector, MaybeTlsStream, WebSocketStream,
 };
@@ -46,6 +46,8 @@ impl RelayClosed {
     pub const UNAUTHORIZED: u16 = 4003;
     pub const HOST_OFFLINE: u16 = 4004;
     pub const REVOKED: u16 = 4011;
+    /// Too many connections or too much traffic.
+    pub const BUSY: u16 = 4029;
 }
 
 #[derive(Clone, Copy)]
@@ -101,7 +103,8 @@ pub(crate) async fn dial(
             .max_frame_size(Some(CHUNK + 1));
         let (mut socket, _) =
             connect_async_tls_with_config(url.as_str(), Some(config), true, Some(outer_tls()?))
-                .await?;
+                .await
+                .map_err(refused)?;
 
         let challenge = read_json(&mut socket).await?;
         let nonce = challenge["nonce"].as_str().context("bad challenge")?;
@@ -130,6 +133,21 @@ pub(crate) async fn dial(
     })
     .await
     .context("the relay did not answer")?
+}
+
+fn refused(error: tungstenite::Error) -> anyhow::Error {
+    match error {
+        tungstenite::Error::Http(response)
+            if response.status() == tungstenite::http::StatusCode::TOO_MANY_REQUESTS =>
+        {
+            RelayClosed {
+                code: RelayClosed::BUSY,
+                reason: "too many connections".into(),
+            }
+            .into()
+        }
+        error => error.into(),
+    }
 }
 
 pub(crate) async fn send_json(socket: &mut Socket, value: &Value) -> Result<()> {
