@@ -58,13 +58,20 @@ fun ChatScreen(session: Session) {
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text("goose") },
+                navigationIcon = {
+                    TextButton(
+                        onClick = session::startNewChat,
+                        enabled = session.items.isNotEmpty() && !session.isWorking &&
+                            !session.isOpening,
+                    ) { Text("New chat") }
+                },
                 actions = { LaptopMenu(session) },
             )
         },
         bottomBar = { Controls(session) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            if (session.items.isEmpty()) {
+            if (session.items.isEmpty() && !session.isOpening) {
                 Empty(session.status, Modifier.align(Alignment.Center))
             } else {
                 Conversation(session)
@@ -82,7 +89,7 @@ private fun Conversation(session: Session) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
     ) {
-        if (session.isWorking && session.approvals.isEmpty()) {
+        if (session.isOpening || (session.isWorking && session.approvals.isEmpty())) {
             item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
         }
         items(session.items.asReversed()) { Item(it) }
@@ -203,7 +210,7 @@ private fun Composer(session: Session) {
                     session.send(draft)
                     draft = ""
                 },
-                enabled = draft.isNotBlank(),
+                enabled = draft.isNotBlank() && !session.isOpening,
             ) { Text("Send") }
         }
     }

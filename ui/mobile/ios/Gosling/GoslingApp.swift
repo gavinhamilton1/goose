@@ -16,7 +16,11 @@ struct GoslingApp: App {
       }
       .environment(session)
       .task(id: scenePhase) {
-        if scenePhase == .active { await session.connect() }
+        switch scenePhase {
+        case .active: await session.returned()
+        case .background: session.left()
+        default: break
+        }
       }
     }
   }

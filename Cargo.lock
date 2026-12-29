@@ -4348,6 +4348,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "uuid",
  "webpki-roots 1.0.10",
 ]
 

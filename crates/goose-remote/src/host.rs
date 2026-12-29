@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,10 +20,15 @@ use crate::trust::{TrustStore, TrustedDevice};
 
 const MAX_CONNECTIONS: usize = 8;
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+const CHECK_TRUST_EVERY: Duration = Duration::from_secs(1);
 
-/// Serves one authorized device stream. Dropped if the device is revoked.
+/// Serves one authorized device stream. Dropped if the device is revoked, or connects
+/// again: a phone that lost its network can't say that its old connection is dead.
 pub type StreamHandler =
     dyn Fn(TlsStream<RelayStream>, TrustedDevice) -> BoxFuture<'static, Result<()>> + Send + Sync;
+
+/// Ends whatever a device left running. Called with its pin after it is revoked.
+pub type RevocationHandler = dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync;
 
 pub struct HostConfig {
     pub relay: String,
@@ -31,6 +36,7 @@ pub struct HostConfig {
     pub trust: TrustStore,
     pub approve: Box<Approver>,
     pub handler: Box<StreamHandler>,
+    pub revoked: Box<RevocationHandler>,
 }
 
 enum Command {
@@ -42,6 +48,7 @@ enum Command {
 pub struct Host {
     config: HostConfig,
     pending: Mutex<Option<PendingPairing>>,
+    /// The latest connection of each device seen since starting, even if it has ended.
     live: Mutex<HashMap<String, CancellationToken>>,
     slots: Arc<Semaphore>,
     commands: mpsc::UnboundedSender<Command>,
@@ -65,10 +72,20 @@ impl Host {
     /// Runs until dropped, reconnecting with jittered backoff.
     pub async fn run(self: Arc<Self>) -> Result<()> {
         let mut inbox = self.inbox.try_lock().context("host is already running")?;
+        tokio::select! {
+            result = self.keep_connected(&mut inbox) => result,
+            result = self.watch_trust() => result,
+        }
+    }
+
+    async fn keep_connected(
+        self: &Arc<Self>,
+        inbox: &mut mpsc::UnboundedReceiver<Command>,
+    ) -> Result<()> {
         let mut backoff = Duration::from_secs(1);
         loop {
             let started = tokio::time::Instant::now();
-            if let Err(error) = self.serve_control(&mut inbox).await {
+            if let Err(error) = self.serve_control(inbox).await {
                 tracing::warn!("relay connection ended: {error:#}");
             }
             if started.elapsed() > MAX_BACKOFF {
@@ -103,12 +120,38 @@ impl Host {
     /// Forgets a device and ends its live connections here, whatever the relay does.
     pub fn revoke(&self, pin: Pin) -> Result<()> {
         self.config.trust.remove(pin)?;
-        let live = self.live.lock().expect("live lock poisoned");
-        if let Some(token) = live.get(&pin.to_string()) {
-            token.cancel();
+        self.end_revoked()
+    }
+
+    /// Notices devices revoked by another process.
+    async fn watch_trust(&self) -> Result<()> {
+        let mut check = tokio::time::interval(CHECK_TRUST_EVERY);
+        loop {
+            check.tick().await;
+            self.end_revoked()?;
         }
-        drop(live);
-        self.commands.send(Command::SyncDevices)?;
+    }
+
+    fn end_revoked(&self) -> Result<()> {
+        // If the list can't be read, nobody is trusted.
+        let trusted: HashSet<String> = match self.config.trust.devices() {
+            Ok(devices) => devices.into_iter().map(|device| device.pin).collect(),
+            Err(error) => {
+                tracing::error!("disconnecting every device: {error:#}");
+                HashSet::new()
+            }
+        };
+        let revoked: Vec<_> = {
+            let mut live = self.live.lock().expect("live lock poisoned");
+            live.extract_if(|pin, _| !trusted.contains(pin)).collect()
+        };
+        for (pin, connection) in &revoked {
+            connection.cancel();
+            tokio::spawn((self.config.revoked)(pin.clone()));
+        }
+        if !revoked.is_empty() {
+            self.commands.send(Command::SyncDevices)?;
+        }
         Ok(())
     }
 
@@ -192,25 +235,21 @@ impl Host {
         let (stream, device) = session::accept(into_stream(socket), auth).await?;
         self.commands.send(Command::SyncDevices)?;
 
-        let token = self
-            .live
-            .lock()
-            .expect("live lock poisoned")
-            .entry(device.pin.clone())
-            .and_modify(|token| {
-                if token.is_cancelled() {
-                    *token = CancellationToken::new();
-                }
-            })
-            .or_default()
-            .clone();
+        let token = CancellationToken::new();
+        let replaced = {
+            let mut live = self.live.lock().expect("live lock poisoned");
+            live.insert(device.pin.clone(), token.clone())
+        };
+        if let Some(replaced) = replaced {
+            replaced.cancel();
+        }
         // A revocation between authorization and registration would miss the token.
         if config.trust.find(Pin::parse(&device.pin)?)?.is_none() {
             bail!("device was revoked while connecting");
         }
         tokio::select! {
             result = (config.handler)(stream, device) => result,
-            () = token.cancelled() => bail!("device was revoked"),
+            () = token.cancelled() => bail!("device was revoked or connected again"),
         }
     }
 }

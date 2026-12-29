@@ -1,7 +1,8 @@
 //! Command-line stand-ins for the laptop and the phone.
 //!
 //! ```text
-//! bridge laptop --relay ws://127.0.0.1:8797 --state /tmp/laptop -- goose acp
+//! bridge laptop --relay ws://127.0.0.1:8797 --state /tmp/laptop --goose target/debug/goose
+//! bridge revoke --state /tmp/laptop [phone ID]
 //! bridge pair   --state /tmp/phone '<pairing code>'
 //! bridge check  --state /tmp/phone
 //! ```
@@ -10,14 +11,20 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand};
-use goose_remote::{Device, Host, HostConfig, Identity, PairedHost, PairingOffer, TrustStore};
+use goose_remote::{
+    Agent, Device, Host, HostConfig, Identity, PairedHost, PairingOffer, Pin, TrustStore,
+};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::process::{Child, Command};
+use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::mpsc;
+use uuid::Uuid;
 
 #[derive(Parser)]
 struct Args {
@@ -27,7 +34,7 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Role {
-    /// Share an ACP agent with paired devices.
+    /// Share goose with paired phones.
     Laptop {
         #[arg(long)]
         relay: String,
@@ -39,8 +46,16 @@ enum Role {
         /// Folder goose works in, whatever the phone asks for.
         #[arg(long, default_value = ".")]
         folder: PathBuf,
-        #[arg(last = true, required = true)]
-        agent: Vec<String>,
+        /// The goose to run. It must have `serve --keep-runs`.
+        #[arg(long, default_value = "goose")]
+        goose: PathBuf,
+    },
+    /// Revoke a phone and stop its tasks, or list the paired phones.
+    Revoke {
+        /// The laptop's state folder.
+        #[arg(long)]
+        state: PathBuf,
+        phone: Option<String>,
     },
     /// Pair with a laptop.
     Pair {
@@ -66,8 +81,9 @@ async fn main() -> Result<()> {
             state,
             approve_all,
             folder,
-            agent,
-        } => laptop(relay, &state, approve_all, &folder, agent).await,
+            goose,
+        } => laptop(relay, &state, approve_all, &folder, &goose).await,
+        Role::Revoke { state, phone } => revoke(&state, phone),
         Role::Pair { state, code } => pair(&state, &code).await,
         Role::Check { state, prompt } => check(&state, prompt).await,
     }
@@ -78,10 +94,12 @@ async fn laptop(
     state: &Path,
     approve_all: bool,
     folder: &Path,
-    agent: Vec<String>,
+    goose: &Path,
 ) -> Result<()> {
-    let folder = Arc::new(folder.canonicalize()?);
-    let agent = Arc::new(agent);
+    let (mut child, agent) = start_goose(goose, &folder.canonicalize()?).await?;
+    let (give_up, mut gave_up) = mpsc::unbounded_channel();
+    let serving = agent.clone();
+    let stopping = agent.clone();
     let host = Host::new(HostConfig {
         relay,
         identity: Identity::load_or_create(&state.join("identity.json"))?,
@@ -103,26 +121,26 @@ async fn laptop(
             })
         }),
         handler: Box::new(move |stream, device| {
-            let agent = agent.clone();
-            let folder = folder.clone();
+            let agent = serving.clone();
             Box::pin(async move {
                 println!("{} connected", device.label);
-                let mut child = Command::new(&agent[0])
-                    .args(&agent[1..])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .kill_on_drop(true)
-                    .spawn()?;
-                let mut input = child.stdin.take().context("no stdin")?;
-                let mut output = child.stdout.take().context("no stdout")?;
-                let (from_phone, mut to_phone) = tokio::io::split(stream);
-                tokio::select! {
-                    result = copy_requests(from_phone, &mut input, &folder) => result?,
-                    result = copy_flushing(&mut output, &mut to_phone) => result?,
-                };
-                println!("{} disconnected", device.label);
-                Ok(())
+                let label = device.label.clone();
+                let result = agent.serve(stream, device).await;
+                println!("{label} disconnected");
+                result
+            })
+        }),
+        revoked: Box::new(move |pin| {
+            let agent = stopping.clone();
+            let give_up = give_up.clone();
+            Box::pin(async move {
+                match agent.stop_tasks_of(&pin).await {
+                    Ok(()) => println!("A phone was revoked, and its tasks have stopped."),
+                    Err(error) => {
+                        let error = error.context("a revoked phone's task may still be running");
+                        give_up.send(error).ok();
+                    }
+                }
             })
         }),
     })?;
@@ -136,41 +154,66 @@ async fn laptop(
             .build()
     );
     println!("{code}");
-    running.await?
+    let mut terminated = signal(SignalKind::terminate())?;
+    let result = tokio::select! {
+        result = running => result?,
+        status = child.wait() => Err(anyhow!("goose stopped: {}", status?)),
+        Some(error) = gave_up.recv() => Err(error),
+        result = tokio::signal::ctrl_c() => Ok(result?),
+        _ = terminated.recv() => Ok(()),
+    };
+    if let Err(error) = agent.stop_all_tasks().await {
+        eprintln!("Stopping goose without waiting for its tasks: {error:#}");
+    }
+    child.kill().await.ok();
+    result
 }
 
-/// Passes on the phone's messages, but keeps the choice of folder on the laptop.
-async fn copy_requests(
-    from: impl AsyncRead + Unpin,
-    to: &mut (impl AsyncWrite + Unpin),
-    folder: &Path,
-) -> Result<()> {
-    let mut lines = BufReader::new(from).lines();
-    while let Some(line) = lines.next_line().await? {
-        let mut message: Value = serde_json::from_str(&line)?;
-        if let Some(cwd) = message.pointer_mut("/params/cwd") {
-            *cwd = json!(folder);
+/// Starts one goose for every phone, which outlives their connections but not this program.
+async fn start_goose(goose: &Path, folder: &Path) -> Result<(Child, Arc<Agent>)> {
+    let secret = Uuid::new_v4().to_string();
+    let port = TcpListener::bind("127.0.0.1:0").await?.local_addr()?.port();
+    let mut child = Command::new(goose)
+        .args(["serve", "--keep-runs", "--port", &port.to_string()])
+        .env("GOOSE_SERVER__SECRET_KEY", &secret)
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // So Ctrl-C reaches only this program, which then stops goose's tasks first.
+        .process_group(0)
+        .kill_on_drop(true)
+        .spawn()
+        .with_context(|| format!("could not start {}", goose.display()))?;
+    let started = Instant::now();
+    while TcpStream::connect(("127.0.0.1", port)).await.is_err() {
+        if child.try_wait()?.is_some() {
+            bail!("goose stopped at once. This needs a goose that has `serve --keep-runs`.");
         }
-        to.write_all(format!("{message}\n").as_bytes()).await?;
-        to.flush().await?;
+        if started.elapsed() > Duration::from_secs(60) {
+            bail!("goose didn't start");
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    let address = format!("ws://127.0.0.1:{port}/acp");
+    Ok((child, Agent::new(address, secret, folder.to_path_buf())))
+}
+
+/// The laptop program notices this by itself.
+fn revoke(state: &Path, phone: Option<String>) -> Result<()> {
+    let trust = TrustStore::new(state.join("trust.json"));
+    let devices = trust.devices()?;
+    let Some(phone) = phone else {
+        for device in devices {
+            println!("{}  {}", device.pin, device.label);
+        }
+        return Ok(());
+    };
+    let device = devices.iter().find(|device| device.pin == phone);
+    let device = device.context("no phone has that ID")?;
+    trust.remove(Pin::parse(&device.pin)?)?;
+    println!("Revoked \"{}\".", device.label);
     Ok(())
-}
-
-async fn copy_flushing(
-    from: &mut (impl AsyncRead + Unpin),
-    to: &mut (impl AsyncWrite + Unpin),
-) -> Result<()> {
-    use tokio::io::AsyncReadExt;
-    let mut chunk = vec![0; 64 * 1024];
-    loop {
-        let length = from.read(&mut chunk).await?;
-        if length == 0 {
-            return Ok(());
-        }
-        to.write_all(&chunk[..length]).await?;
-        to.flush().await?;
-    }
 }
 
 fn phone(state: &Path) -> Result<Device> {
@@ -207,11 +250,6 @@ async fn check(state: &Path, prompt: Option<String>) -> Result<()> {
     let sessions = acp.call("session/list", json!({})).await?;
     let count = sessions["sessions"].as_array().map_or(0, Vec::len);
     println!("sessions: {count}");
-    let extensions = acp
-        .call("_goose/unstable/config/extensions/list", json!({}))
-        .await?;
-    let count = extensions["extensions"].as_array().map_or(0, Vec::len);
-    println!("extensions: {count}");
 
     if let Some(text) = prompt {
         let cwd = std::env::temp_dir();

@@ -5,8 +5,8 @@ It does what the [iPhone app](../ios/README.md) does: pairs with a laptop, chats
 with goose there, asks before running tools, and can stop a reply. See the
 [plan](../../../MOBILE_COMPANION_PLAN.md).
 
-**Not for real use yet:** a paired phone gets the full agent, with no roles,
-biometric step-up or audit log. Leaving the app can end a running task.
+**Not for real use yet:** a paired phone can have goose do anything on the laptop,
+with no roles, biometric step-up or audit log.
 
 Needs Android 12 or later on a 64-bit ARM phone or emulator.
 

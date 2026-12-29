@@ -1,8 +1,6 @@
 # Gosling: a mobile companion for goose
 
-<img src="ui/mobile/assets/gosling-placeholder.svg" alt="Gosling placeholder logo" width="120">
-
-*Placeholder logo. The final design comes later.*
+<img src="ui/mobile/assets/gosling.svg" alt="Gosling logo" width="120">
 
 Status: proposal, 2026-12-28, based on `develop` at `250d77def`. Phase 0 prototypes of the relay, the laptop side and small iPhone and Android apps exist (section 8); the rest is not built.
 
@@ -50,10 +48,12 @@ By default goose cancels a run when the connection that prompted it drops.
 **Status, 2026-12-28: working in goose, off by default.** `goose serve --keep-runs` keeps a run going when its connection is lost. `session/load` then sends the saved history, anything not yet saved, and live output, with nothing missing or repeated. A pending approval waits instead of counting as a refusal. Closing the session or cancelling still stops the run, and so does losing a goose roaming connection, because revoking a roaming peer has to stop its work.
 
 Still to do:
-- The laptop bridge starts a separate goose for each phone connection, so Gosling doesn't benefit yet. It must use one lasting server, and close a phone's old connection when a new one arrives.
-- Revoking a phone must cancel its kept runs.
 - A limit on how long a run, or an approval, may go unattended.
-- Runs don't survive goose itself restarting.
+- Runs don't survive goose itself restarting. If the bridge is killed outright, its goose keeps running until stopped by hand.
+
+**Gosling uses this.** The bridge runs one `goose serve --keep-runs` for all phones and stops it on exit. A phone's new connection replaces its old one, once goose has let go of the chat. Both apps reopen the last chat on return. Revoking a phone ends its connection and stops every task in the chats it used; the bridge asks goose until that is confirmed, and shuts goose down if it isn't within about 10 seconds.
+
+The bridge also lets through only the six ACP methods the apps use, and drops any MCP servers a phone supplies, because goose would start those as commands without asking.
 
 ### 3.3 Several clients on one session
 Streamed output and approval requests go only to the connection that sent the prompt. A failed approval request becomes a cancel.
@@ -308,7 +308,7 @@ Each phase ends at a gate; do not start the next until it passes.
 
 The two ends shared one home connection, so cellular results will differ.
 
-Still open: real phones, cellular, resuming a task mid-stream (needs phase 1), cost, and the questions for the goose stewards.
+Still open: real phones, cellular, cost, and the questions for the goose stewards.
 
 Learned while building:
 - Flow control needs its own path, because two busy endpoints otherwise deadlock.

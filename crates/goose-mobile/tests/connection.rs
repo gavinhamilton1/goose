@@ -36,6 +36,18 @@ impl Laptop {
             .await;
     }
 
+    async fn say(&mut self, kind: &str, text: &str) {
+        let content = json!({"type": "text", "text": text});
+        self.update(json!({"sessionUpdate": kind, "content": content}))
+            .await;
+    }
+
+    async fn running(&mut self, run: Option<&str>) {
+        let meta = json!({"goose": {"activeRunId": run}});
+        self.update(json!({"sessionUpdate": "session_info_update", "_meta": meta}))
+            .await;
+    }
+
     async fn ask(&mut self, id: &str, command: &str) {
         let options: Vec<Value> = ["allow_always", "allow_once", "reject_once", "reject_always"]
             .iter()
@@ -186,4 +198,80 @@ async fn disconnecting_releases_everyone_waiting() {
     let (chat, event, ()) = tokio::join!(connection.start_chat(), next(&connection), hang_up);
     assert!(chat.is_err());
     assert_eq!(event, None);
+}
+
+#[tokio::test]
+async fn reopening_a_chat_catches_up_with_a_running_turn() {
+    let (connection, mut laptop) = connected().await;
+    connection.open_chat("chat".into()).unwrap();
+    let load = laptop.receive().await;
+    assert_eq!(load["method"], "session/load");
+    assert_eq!(load["params"]["sessionId"], "chat");
+
+    laptop.say("user_message_chunk", "count").await;
+    laptop.say("agent_message_chunk", "one ").await;
+    laptop.running(Some("run")).await;
+    laptop.reply(&load, json!({})).await;
+    laptop.say("user_message_chunk", "ignored").await;
+    laptop.say("agent_message_chunk", "two").await;
+    laptop.running(None).await;
+
+    let text = |text: &str| Event::Text { text: text.into() };
+    let expected = [
+        Event::UserText {
+            text: "count".into(),
+        },
+        text("one "),
+        Event::Working,
+        Event::Opened,
+        text("two"),
+        Event::Finished {
+            reason: "EndTurn".into(),
+        },
+    ];
+    for event in expected {
+        assert_eq!(next(&connection).await, Some(event));
+    }
+
+    // A turn this connection starts itself ends with its own reply, and only once.
+    connection
+        .send_prompt("chat".into(), "more".into())
+        .unwrap();
+    let prompt = laptop.receive().await;
+    laptop.running(Some("run 2")).await;
+    laptop.running(None).await;
+    laptop
+        .reply(&prompt, json!({"stopReason": "max_tokens"}))
+        .await;
+    let reason = "MaxTokens".into();
+    assert_eq!(next(&connection).await, Some(Event::Finished { reason }));
+}
+
+#[tokio::test]
+async fn a_reopened_turn_can_be_stopped() {
+    let (connection, mut laptop) = connected().await;
+    connection.open_chat("chat".into()).unwrap();
+    let load = laptop.receive().await;
+    laptop.running(Some("run")).await;
+    laptop.reply(&load, json!({})).await;
+    assert_eq!(next(&connection).await, Some(Event::Working));
+    assert_eq!(next(&connection).await, Some(Event::Opened));
+    connection.stop("chat".into()).unwrap();
+    assert_eq!(laptop.receive().await["method"], "session/cancel");
+    laptop.running(None).await;
+    let reason = "Cancelled".into();
+    assert_eq!(next(&connection).await, Some(Event::Finished { reason }));
+}
+
+#[tokio::test]
+async fn a_chat_that_is_gone_is_reported() {
+    let (connection, mut laptop) = connected().await;
+    connection.open_chat("chat".into()).unwrap();
+    let load = laptop.receive().await;
+    let error = json!({"code": -32002, "message": "Resource not found"});
+    laptop
+        .send(json!({"jsonrpc": "2.0", "id": load["id"], "error": error}))
+        .await;
+    let message = "Resource not found".into();
+    assert_eq!(next(&connection).await, Some(Event::OpenFailed { message }));
 }

@@ -2,8 +2,8 @@
 
 Lets a paired phone reach goose on a laptop through a relay that cannot read the
 traffic. This is phase 0 of [Gosling](../../MOBILE_COMPANION_PLAN.md). **Do not use
-it for real access yet:** an accepted device gets the full agent, with no roles,
-step-up approval or audit log.
+it for real access yet:** an accepted device can have goose do anything it can do on
+this computer, with no roles, step-up approval or audit log.
 
 ```
 phone --WebSocket--> relay (services/remote-relay) <--WebSocket-- laptop
@@ -13,6 +13,8 @@ phone --WebSocket--> relay (services/remote-relay) <--WebSocket-- laptop
 - `session.rs`: pairing and authorization over any byte stream.
 - `transport.rs`: carries that stream over the relay, with flow control.
 - `host.rs` / `device.rs`: the laptop and phone ends.
+- `agent.rs`: connects phones to one lasting goose, lets through only what the apps
+  need, and stops a revoked phone's tasks.
 - `IdentitySigner`: implement this to keep the phone's key in hardware.
 
 Closing either direction closes the whole connection.
@@ -23,8 +25,14 @@ Closing either direction closes the whole connection.
 cd services/remote-relay && npm install && npm run dev
 ```
 
+goose must have `serve --keep-runs`, so build this repository's:
+
 ```bash
-cargo run -p goose-remote --example bridge -- laptop --relay ws://127.0.0.1:8797 --state /tmp/laptop -- goose acp
+cargo build -p goose-cli
+```
+
+```bash
+cargo run -p goose-remote --example bridge -- laptop --relay ws://127.0.0.1:8797 --state /tmp/laptop --goose target/debug/goose
 ```
 
 ```bash
@@ -33,6 +41,12 @@ cargo run -p goose-remote --example bridge -- pair --state /tmp/phone '<code pri
 
 ```bash
 cargo run -p goose-remote --example bridge -- check --state /tmp/phone --prompt "hello"
+```
+
+List the paired phones, then revoke one by its ID:
+
+```bash
+cargo run -p goose-remote --example bridge -- revoke --state /tmp/laptop
 ```
 
 ## Test

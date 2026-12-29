@@ -50,8 +50,8 @@ class MainActivity : ComponentActivity() {
                 Surface {
                     val session = viewModel<Session>()
                     LifecycleStartEffect(session) {
-                        session.connect()
-                        onStopOrDispose {}
+                        session.returned()
+                        onStopOrDispose { session.left() }
                     }
                     if (session.laptop == null) PairingScreen(session) else ChatScreen(session)
                 }

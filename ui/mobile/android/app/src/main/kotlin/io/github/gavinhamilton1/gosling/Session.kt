@@ -3,6 +3,7 @@ package io.github.gavinhamilton1.gosling
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,13 +51,23 @@ class Session(application: Application) : AndroidViewModel(application) {
         private set
     var isWorking by mutableStateOf(false)
         private set
+    var isOpening by mutableStateOf(false)
+        private set
     var problem by mutableStateOf<String?>(null)
     val items = mutableStateListOf<ChatItem>()
     val approvals = mutableStateListOf<Approval>()
 
     private var phone: Phone? = null
     private var connection: Connection? = null
-    private var chat: String? = null
+    private var chat: String? = saved.getString("chat", null)
+        set(value) {
+            field = value
+            saved.edit { putString("chat", value) }
+        }
+
+    /** The items on screen predate this connection, and are about to be sent again. */
+    private var isStale = false
+    private var leftAt: Long? = null
 
     fun pair(code: String) {
         if (isPairing) return
@@ -98,13 +109,36 @@ class Session(application: Application) : AndroidViewModel(application) {
             if (this@Session.laptop != laptop) return@launch opened.close()
             connection = opened
             status = Status.Connected("goose ${opened.agent().version}")
+            chat?.let {
+                isOpening = true
+                isStale = true
+                attempt { openChat(it) }
+            }
             follow(opened)
         }
     }
 
+    /** The phone may have cut the connection while the app was away without saying so. */
+    fun returned() {
+        val away = leftAt?.let { SystemClock.elapsedRealtime() - it } ?: 0
+        leftAt = null
+        if (away > 10_000) hangUp()
+        connect()
+    }
+
+    fun left() {
+        leftAt = SystemClock.elapsedRealtime()
+    }
+
+    fun startNewChat() {
+        if (isWorking || isOpening) return
+        chat = null
+        items.clear()
+    }
+
     fun send(text: String) {
         val connection = connection ?: return
-        if (isWorking) return
+        if (isWorking || isOpening) return
         isWorking = true
         items += ChatItem(ChatItem.Kind.USER, text)
         viewModelScope.launch {
@@ -134,12 +168,18 @@ class Session(application: Application) : AndroidViewModel(application) {
      * removes it there.
      */
     fun forget() {
-        connection?.disconnect()
+        hangUp()
+        chat = null
         save(null)
         laptop = null
         items.clear()
         problem = null
         status = Status.Disconnected
+    }
+
+    private fun hangUp() {
+        connection?.disconnect()
+        ended()
     }
 
     override fun onCleared() {
@@ -162,16 +202,38 @@ class Session(application: Application) : AndroidViewModel(application) {
         while (true) handle(opened.nextEvent() ?: break)
         opened.close()
         if (connection !== opened) return
-        if (isWorking) notice("The connection was lost, so goose stopped working on this.")
+        val wasOpen = !isOpening
+        ended()
+        // One try, so that a laptop that keeps refusing isn't asked for ever.
+        if (wasOpen && leftAt == null) connect()
+    }
+
+    private fun ended() {
+        if (connection == null) return
         connection = null
-        chat = null
         approvals.clear()
         isWorking = false
+        isOpening = false
         status = Status.Disconnected
     }
 
     private fun handle(event: Event) {
+        if (isStale) {
+            isStale = false
+            items.clear()
+        }
         when (event) {
+            is Event.UserText -> items += ChatItem(ChatItem.Kind.USER, event.text)
+            is Event.Working -> isWorking = true
+            is Event.Opened -> {
+                isOpening = false
+                if (!isWorking) endTools()
+            }
+            is Event.OpenFailed -> {
+                isOpening = false
+                chat = null
+                notice("Your last chat couldn't be reopened. ${event.message}")
+            }
             is Event.Text -> {
                 val last = items.lastOrNull()
                 if (last?.kind == ChatItem.Kind.GOOSE) {
@@ -207,6 +269,16 @@ class Session(application: Application) : AndroidViewModel(application) {
     private fun turnEnded() {
         isWorking = false
         approvals.clear()
+        endTools()
+    }
+
+    /** A stopped tool never reports its end. */
+    private fun endTools() {
+        for (index in items.indices) {
+            if (items[index].kind == ChatItem.Kind.TOOL_RUNNING) {
+                items[index] = items[index].copy(kind = ChatItem.Kind.TOOL_FAILED)
+            }
+        }
     }
 
     private fun notice(text: String) {

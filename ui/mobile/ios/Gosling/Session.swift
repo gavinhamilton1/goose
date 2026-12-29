@@ -43,11 +43,17 @@ final class Session {
   private(set) var items: [ChatItem] = []
   private(set) var approvals: [Approval] = []
   private(set) var isWorking = false
+  private(set) var isOpening = false
   var problem: String?
 
   private var phone: Phone?
   private var connection: Connection?
-  private var chat: String?
+  private var chat = UserDefaults.standard.string(forKey: "chat") {
+    didSet { UserDefaults.standard.set(chat, forKey: "chat") }
+  }
+  /// The items on screen predate this connection, and are about to be sent again.
+  private var isStale = false
+  private var leftAt: Date?
 
   func pair(with code: String) async {
     guard !isPairing else { return }
@@ -80,15 +86,43 @@ final class Session {
       guard self.laptop == laptop else { return connection.disconnect() }
       self.connection = connection
       status = .connected("goose \(connection.agent().version)")
+      if let chat {
+        isOpening = true
+        isStale = true
+        try connection.openChat(chat: chat)
+      }
       Task { await follow(connection) }
     } catch {
+      connection = nil
+      isOpening = false
       status = .disconnected
       problem = explain(error)
     }
   }
 
+  /// The phone may have cut the connection while the app was away without saying so.
+  func returned() async {
+    let away = leftAt.map { Date.now.timeIntervalSince($0) } ?? 0
+    leftAt = nil
+    if away > 10, let connection {
+      connection.disconnect()
+      ended(connection)
+    }
+    await connect()
+  }
+
+  func left() {
+    leftAt = .now
+  }
+
+  func startNewChat() {
+    guard !isWorking, !isOpening else { return }
+    chat = nil
+    items = []
+  }
+
   func send(_ text: String) async {
-    guard let connection, !isWorking else { return }
+    guard let connection, !isWorking, !isOpening else { return }
     isWorking = true
     items.append(ChatItem(.user, text))
     do {
@@ -114,9 +148,13 @@ final class Session {
   /// Forgets the laptop here. The laptop still lists this phone until its owner
   /// removes it there.
   func forget() {
-    connection?.disconnect()
+    if let connection {
+      connection.disconnect()
+      ended(connection)
+    }
     SavedLaptop.save(nil)
     laptop = nil
+    chat = nil
     items = []
     problem = nil
     status = .disconnected
@@ -144,18 +182,38 @@ final class Session {
       handle(event)
     }
     guard self.connection === connection else { return }
-    if isWorking {
-      items.append(ChatItem(.notice, "The connection was lost, so goose stopped working on this."))
-    }
+    let wasOpen = !isOpening
+    ended(connection)
+    // One try, so that a laptop that keeps refusing isn't asked for ever.
+    if wasOpen && leftAt == nil { await connect() }
+  }
+
+  private func ended(_ connection: Connection) {
+    guard self.connection === connection else { return }
     self.connection = nil
-    chat = nil
     approvals = []
     isWorking = false
+    isOpening = false
     status = .disconnected
   }
 
   private func handle(_ event: Event) {
+    if isStale {
+      isStale = false
+      items = []
+    }
     switch event {
+    case .userText(let text):
+      items.append(ChatItem(.user, text))
+    case .working:
+      isWorking = true
+    case .opened:
+      isOpening = false
+      if !isWorking { endTools() }
+    case .openFailed(let message):
+      isOpening = false
+      chat = nil
+      items.append(ChatItem(.notice, "Your last chat couldn't be reopened. \(message)"))
     case .text(let text):
       if items.last?.kind == .goose {
         items[items.count - 1].text += text
@@ -172,13 +230,24 @@ final class Session {
     case .approvalNeeded(let id, let title, let details):
       approvals.append(Approval(id: id, title: title, details: details))
     case .finished(let reason):
-      isWorking = false
-      approvals = []
+      turnEnded()
       if reason == "Cancelled" { items.append(ChatItem(.notice, "Stopped.")) }
     case .failed(let message):
-      isWorking = false
-      approvals = []
+      turnEnded()
       items.append(ChatItem(.notice, message))
+    }
+  }
+
+  private func turnEnded() {
+    isWorking = false
+    approvals = []
+    endTools()
+  }
+
+  /// A stopped tool never reports its end.
+  private func endTools() {
+    for index in items.indices where items[index].kind == .tool(.running) {
+      items[index] = ChatItem(.tool(.failed), items[index].text, id: items[index].id)
     }
   }
 }

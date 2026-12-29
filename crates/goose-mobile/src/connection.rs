@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use agent_client_protocol_schema::v1::{
-    CancelNotification, ContentBlock, InitializeRequest, InitializeResponse, NewSessionRequest,
-    NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
-    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    SelectedPermissionOutcome, SessionNotification, SessionUpdate, ToolCallStatus,
+    CancelNotification, ContentBlock, InitializeRequest, InitializeResponse, LoadSessionRequest,
+    Meta, NewSessionRequest, NewSessionResponse, PermissionOption, PermissionOptionKind,
+    PromptRequest, PromptResponse, RequestPermissionOutcome, RequestPermissionRequest,
+    RequestPermissionResponse, SelectedPermissionOutcome, SessionNotification, SessionUpdate,
+    StopReason, ToolCallStatus,
 };
 use agent_client_protocol_schema::ProtocolVersion;
 use anyhow::{anyhow, Context, Result};
@@ -20,6 +21,8 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::GoslingError;
 
 const METHOD_NOT_FOUND: i32 = -32601;
+/// About how much of a reopened chat to fetch.
+const REPLAYED_MESSAGES: u32 = 100;
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct AgentInfo {
@@ -29,6 +32,10 @@ pub struct AgentInfo {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum Event {
+    /// Something the owner said earlier, when a chat is reopened.
+    UserText {
+        text: String,
+    },
     /// The next piece of the reply.
     Text {
         text: String,
@@ -47,6 +54,14 @@ pub enum Event {
         title: String,
         details: String,
     },
+    /// goose is still working in the chat being reopened. `Finished` follows later.
+    Working,
+    /// Everything said so far in the reopened chat has been reported.
+    Opened,
+    /// The chat can't be reopened.
+    OpenFailed {
+        message: String,
+    },
     /// The turn ended.
     Finished {
         reason: String,
@@ -61,6 +76,8 @@ enum Waiting {
     Caller(oneshot::Sender<Result<Value>>),
     /// Reported as an event, so it stays in order with the text before it.
     Turn,
+    /// Also reported as an event.
+    Opening,
 }
 
 struct Approval {
@@ -73,6 +90,17 @@ struct State {
     last_id: u64,
     waiting: HashMap<u64, Waiting>,
     approvals: HashMap<String, Approval>,
+    is_opening: bool,
+    /// A turn that an earlier connection started, so its end isn't a reply to a request.
+    earlier_turn: EarlierTurn,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum EarlierTurn {
+    #[default]
+    None,
+    Running,
+    Stopping,
 }
 
 /// A live connection to goose. Dropping it disconnects.
@@ -147,6 +175,15 @@ impl Link {
                     None
                 }
                 Some(Waiting::Turn) => Some(turn_ended(result)),
+                Some(Waiting::Opening) => {
+                    self.state().is_opening = false;
+                    Some(match result {
+                        Ok(_) => Event::Opened,
+                        Err(error) => Event::OpenFailed {
+                            message: format!("{error:#}"),
+                        },
+                    })
+                }
                 None => None,
             });
         };
@@ -154,7 +191,7 @@ impl Link {
             // goose may add kinds of update this version doesn't know.
             "session/update" => Ok(serde_json::from_value::<SessionNotification>(params)
                 .ok()
-                .and_then(|notification| event_for(notification.update))),
+                .and_then(|notification| self.event_for(notification.update))),
             "session/request_permission" => {
                 let request: RequestPermissionRequest = serde_json::from_value(params)?;
                 let id_in_app = request.tool_call.tool_call_id.to_string();
@@ -178,6 +215,40 @@ impl Link {
                 Ok(None)
             }
         }
+    }
+
+    fn event_for(&self, update: SessionUpdate) -> Option<Event> {
+        match update {
+            SessionUpdate::SessionInfoUpdate(update) => {
+                let meta = update.meta?;
+                self.run_changed(!meta.get("goose")?.get("activeRunId")?.is_null())
+            }
+            // The app already shows what it sends itself.
+            SessionUpdate::UserMessageChunk(chunk) if self.state().is_opening => {
+                match chunk.content {
+                    ContentBlock::Text(text) => Some(Event::UserText { text: text.text }),
+                    _ => None,
+                }
+            }
+            update => event_for(update),
+        }
+    }
+
+    fn run_changed(&self, is_running: bool) -> Option<Event> {
+        let mut state = self.state();
+        if is_running {
+            if !state.is_opening {
+                return None;
+            }
+            state.earlier_turn = EarlierTurn::Running;
+            return Some(Event::Working);
+        }
+        let reason = match std::mem::take(&mut state.earlier_turn) {
+            EarlierTurn::None => return None,
+            EarlierTurn::Running => StopReason::EndTurn,
+            EarlierTurn::Stopping => StopReason::Cancelled,
+        };
+        Some(finished(reason))
     }
 }
 
@@ -266,6 +337,19 @@ impl Connection {
         Ok(reply.session_id.to_string())
     }
 
+    /// Reopens a chat from an earlier connection. What was said in it arrives through
+    /// [`Connection::next_event`], ending with `Opened` or `OpenFailed`. If goose is still
+    /// working on it, `Working` comes before that and the rest follows as it happens.
+    pub fn open_chat(&self, chat: String) -> Result<(), GoslingError> {
+        let mut meta = Meta::new();
+        meta.insert("replayTail".into(), json!(REPLAYED_MESSAGES));
+        let request = LoadSessionRequest::new(chat, "/").meta(meta);
+        self.link.state().is_opening = true;
+        Ok(self
+            .link
+            .request("session/load", request, Waiting::Opening)?)
+    }
+
     /// The reply arrives through [`Connection::next_event`], ending with
     /// `Finished` or `Failed`.
     pub fn send_prompt(&self, chat: String, text: String) -> Result<(), GoslingError> {
@@ -276,7 +360,13 @@ impl Connection {
     }
 
     pub fn stop(&self, chat: String) -> Result<(), GoslingError> {
-        let approvals = std::mem::take(&mut self.link.state().approvals);
+        let approvals = {
+            let mut state = self.link.state();
+            if state.earlier_turn == EarlierTurn::Running {
+                state.earlier_turn = EarlierTurn::Stopping;
+            }
+            std::mem::take(&mut state.approvals)
+        };
         for approval in approvals.into_values() {
             self.link
                 .respond(approval, RequestPermissionOutcome::Cancelled)?;
@@ -321,12 +411,16 @@ impl Connection {
 fn turn_ended(result: Result<Value>) -> Event {
     let reply = result.and_then(|value| Ok(serde_json::from_value::<PromptResponse>(value)?));
     match reply {
-        Ok(reply) => Event::Finished {
-            reason: format!("{:?}", reply.stop_reason),
-        },
+        Ok(reply) => finished(reply.stop_reason),
         Err(error) => Event::Failed {
             message: format!("{error:#}"),
         },
+    }
+}
+
+fn finished(reason: StopReason) -> Event {
+    Event::Finished {
+        reason: format!("{reason:?}"),
     }
 }
 

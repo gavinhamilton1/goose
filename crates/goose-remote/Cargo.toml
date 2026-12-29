@@ -37,3 +37,4 @@ clap.workspace = true
 qrcode = { version = "0.15", default-features = false }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "process", "io-std", "signal"] }
+uuid = { workspace = true, features = ["v4"] }

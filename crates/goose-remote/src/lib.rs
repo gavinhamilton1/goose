@@ -5,8 +5,9 @@
 //! the relay handles ciphertext only. The laptop decides who may connect.
 //!
 //! Prototype: role checks, step-up approval and auditing are not here yet, so
-//! an accepted device gets everything the stream handler offers.
+//! an accepted device gets everything [`Agent`] lets through.
 
+mod agent;
 mod device;
 mod hex;
 mod host;
@@ -18,8 +19,9 @@ mod tls;
 mod transport;
 mod trust;
 
+pub use agent::Agent;
 pub use device::{Device, PairedHost};
-pub use host::{Host, HostConfig, StreamHandler};
+pub use host::{Host, HostConfig, RevocationHandler, StreamHandler};
 pub use identity::{Identity, IdentitySigner, Pin};
 pub use pairing::{PairingOffer, PairingRequest};
 pub use transport::{RelayClosed, RelayStream};

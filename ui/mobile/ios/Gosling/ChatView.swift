@@ -9,7 +9,7 @@ struct ChatView: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 14) {
         ForEach(session.items) { ItemView(item: $0) }
-        if session.isWorking && session.approvals.isEmpty {
+        if (session.isWorking && session.approvals.isEmpty) || session.isOpening {
           ProgressView().padding(.vertical, 4)
         }
       }
@@ -18,12 +18,16 @@ struct ChatView: View {
     .defaultScrollAnchor(.bottom)
     .scrollDismissesKeyboard(.interactively)
     .overlay {
-      if session.items.isEmpty { empty }
+      if session.items.isEmpty && !session.isOpening { empty }
     }
     .safeAreaInset(edge: .bottom) { controls }
     .navigationTitle("goose")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
+      ToolbarItem(placement: .topBarLeading) {
+        Button("New chat", systemImage: "square.and.pencil") { session.startNewChat() }
+          .disabled(session.items.isEmpty || session.isWorking || session.isOpening)
+      }
       ToolbarItem(placement: .topBarTrailing) {
         Menu("Laptop", systemImage: "laptopcomputer") {
           Text(statusText)
@@ -105,7 +109,8 @@ struct ChatView: View {
         }
         .labelStyle(.iconOnly)
         .font(.system(size: 34))
-        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(
+          session.isOpening || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
     }
   }

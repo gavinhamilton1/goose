@@ -10,6 +10,7 @@ use goose_remote::{
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 
 const LIMIT: Duration = Duration::from_secs(20);
 /// Larger than the flow-control window, so the sender finishes after hanging up.
@@ -23,13 +24,19 @@ struct Laptop {
     host: Arc<Host>,
     running: tokio::task::JoinHandle<anyhow::Result<()>>,
     prompts: Arc<Mutex<Vec<PairingRequest>>>,
-    _dir: TempDir,
+    revoked: Arc<Mutex<Vec<String>>>,
+    released: CancellationToken,
+    dir: TempDir,
 }
 
 fn laptop() -> Laptop {
     let dir = tempfile::tempdir().unwrap();
     let prompts: Arc<Mutex<Vec<PairingRequest>>> = Arc::default();
     let seen = prompts.clone();
+    let revoked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let ended = revoked.clone();
+    let released = CancellationToken::new();
+    let letting_go = released.clone();
     let host = Host::new(HostConfig {
         relay: relay_url(),
         identity: Identity::generate().unwrap(),
@@ -38,7 +45,8 @@ fn laptop() -> Laptop {
             seen.lock().unwrap().push(request);
             Box::pin(async { true })
         }),
-        handler: Box::new(|stream, _| {
+        handler: Box::new(move |stream, _| {
+            let released = letting_go.clone();
             Box::pin(async move {
                 let (mut reader, mut writer) = tokio::io::split(stream);
                 let mut chunk = vec![0; 64 * 1024];
@@ -46,6 +54,13 @@ fn laptop() -> Laptop {
                     let length = reader.read(&mut chunk).await?;
                     if length == 0 {
                         return Ok(());
+                    }
+                    if &chunk[..length] == b"hold" {
+                        // Doesn't notice the relay hanging up, so only the host can end it.
+                        let _released = released.clone().drop_guard();
+                        writer.write_all(b"held").await?;
+                        writer.flush().await?;
+                        std::future::pending::<()>().await;
                     }
                     if &chunk[..length] == b"burst" {
                         writer.write_all(&vec![9; BURST]).await?;
@@ -57,6 +72,10 @@ fn laptop() -> Laptop {
                 }
             })
         }),
+        revoked: Box::new(move |pin| {
+            ended.lock().unwrap().push(pin);
+            Box::pin(async {})
+        }),
     })
     .unwrap();
     let running = tokio::spawn(host.clone().run());
@@ -64,7 +83,9 @@ fn laptop() -> Laptop {
         host,
         running,
         prompts,
-        _dir: dir,
+        revoked,
+        released,
+        dir,
     }
 }
 
@@ -146,12 +167,52 @@ async fn stalled_phone_does_not_grow_the_relay() {
 async fn revocation_cuts_the_live_connection_and_blocks_return() {
     let (laptop, phone, host) = paired().await;
     let mut stream = phone.connect(&host).await.unwrap();
+    stream.write_all(b"hold").await.unwrap();
+    stream.flush().await.unwrap();
+    stream.read_exact(&mut [0; 4]).await.unwrap();
     laptop.host.revoke(phone.pin()).unwrap();
     let started = Instant::now();
     let ended = timeout(LIMIT, stream.read(&mut [0; 1])).await.unwrap();
     assert!(!matches!(ended, Ok(1..)));
+    timeout(LIMIT, laptop.released.cancelled()).await.unwrap();
     println!("revoked in {:?}", started.elapsed());
     assert!(phone.connect(&host).await.is_err());
+    assert_eq!(*laptop.revoked.lock().unwrap(), [phone.pin().to_string()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running relay"]
+async fn revoking_from_another_process_works_even_while_the_phone_is_away() {
+    let (laptop, phone, host) = paired().await;
+    let trust = TrustStore::new(laptop.dir.path().join("trust.json"));
+    trust.remove(phone.pin()).unwrap();
+    let started = Instant::now();
+    while laptop.revoked.lock().unwrap().is_empty() {
+        assert!(started.elapsed() < LIMIT);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    println!("noticed in {:?}", started.elapsed());
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(*laptop.revoked.lock().unwrap(), [phone.pin().to_string()]);
+    assert!(phone.connect(&host).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a running relay"]
+async fn a_new_connection_replaces_the_phones_old_one_only() {
+    let (laptop, phone, host) = paired().await;
+    let offer = laptop.host.start_pairing().await.unwrap();
+    let other = Device::new(Identity::generate().unwrap(), "Other phone");
+    let (_, mut others) = other.pair(&offer, |_| {}).await.unwrap();
+
+    let mut old = phone.connect(&host).await.unwrap();
+    round_trip(&mut old).await;
+    let mut new = phone.connect(&host).await.unwrap();
+    let ended = timeout(LIMIT, old.read(&mut [0; 1])).await.unwrap();
+    assert!(!matches!(ended, Ok(1..)));
+    round_trip(&mut new).await;
+    round_trip(&mut others).await;
+    assert!(laptop.revoked.lock().unwrap().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
