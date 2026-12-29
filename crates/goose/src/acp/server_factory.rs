@@ -24,6 +24,11 @@ pub struct AcpServerFactoryConfig {
     /// the connector's absolute path is meaningless on the host machine.
     pub session_cwd: Option<std::path::PathBuf>,
     pub enable_scheduler: bool,
+    /// Whether a run goes on when its connection is lost without closing the session, so
+    /// that a client which loads the session again picks it up. Losing the connection
+    /// otherwise stops the run. Roaming connections never keep theirs: revoking a peer
+    /// has to stop its work.
+    pub keep_runs: bool,
 }
 
 pub struct AcpServer {
@@ -90,7 +95,7 @@ impl AcpServer {
     }
 
     pub async fn create_connection(&self) -> Result<Arc<AcpConnection>> {
-        self.create_connection_with_session_cwd(self.config.session_cwd.clone())
+        self.connect(self.config.session_cwd.clone(), self.config.keep_runs)
             .await
     }
 
@@ -103,6 +108,14 @@ impl AcpServer {
     pub async fn create_connection_with_session_cwd(
         &self,
         session_cwd: Option<std::path::PathBuf>,
+    ) -> Result<Arc<AcpConnection>> {
+        self.connect(session_cwd, false).await
+    }
+
+    async fn connect(
+        &self,
+        session_cwd: Option<std::path::PathBuf>,
+        keep_runs: bool,
     ) -> Result<Arc<AcpConnection>> {
         let services = self.services().await?;
 
@@ -124,6 +137,7 @@ impl AcpServer {
             config_dir: self.config.config_dir.clone(),
             additional_source_roots: self.config.additional_source_roots.clone(),
             session_cwd,
+            keep_runs,
             live_voice: Arc::clone(self.live_voice.get_or_init(|| {
                 Arc::new(LiveVoiceService::from_config(services.runtime.runs.clone()))
             })),
@@ -162,6 +176,7 @@ mod tests {
                 additional_source_roots: Vec::new(),
                 session_cwd: None,
                 enable_scheduler,
+                keep_runs: false,
             },
             data_dir,
         )

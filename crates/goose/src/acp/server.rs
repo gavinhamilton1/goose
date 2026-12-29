@@ -64,8 +64,8 @@ use agent_client_protocol::schema::v1::{
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::util::MatchDispatchFrom;
 use agent_client_protocol::{
-    Agent as SacpAgent, ByteStreams, Client, ConnectionTo, Dispatch, HandleDispatchFrom, Handled,
-    Responder,
+    is_incoming_transport_closed, Agent as SacpAgent, ByteStreams, Client, ConnectionTo, Dispatch,
+    HandleDispatchFrom, Handled, Responder,
 };
 use anyhow::Result;
 use fs_err as fs;
@@ -82,10 +82,11 @@ use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex, OnceCell};
+use tokio::sync::{mpsc, oneshot, Mutex, OnceCell};
 use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, error, info, warn};
+use tokio_util::task::AbortOnDropHandle;
+use tracing::{debug, error, info, warn, Instrument as _};
 use url::Url;
 use uuid::Uuid;
 
@@ -103,7 +104,7 @@ use self::tool_calls::enrichment::{spawn_chain_summary_enrichment, spawn_tool_ti
 mod agent_requests;
 pub use agent_requests::agent_request_schemas;
 mod agent_mentions;
-use crate::agents::{ActiveRunRegistry, StartRunError};
+use crate::agents::{ActiveRunRegistry, RunOutput, SharedRunOutput, StartRunError};
 mod apps;
 mod config;
 mod context_report;
@@ -245,15 +246,80 @@ struct ActiveRunDropGuard {
     session_id: String,
     run_id: String,
     cancel_token: CancellationToken,
+    disarmed: bool,
+}
+
+impl ActiveRunDropGuard {
+    fn disarm(mut self) {
+        self.disarmed = true;
+    }
 }
 
 impl Drop for ActiveRunDropGuard {
     fn drop(&mut self) {
+        if self.disarmed {
+            return;
+        }
         self.cancel_token.cancel();
         let runs = &self.services.runtime.runs;
         if runs.remove_agent_run(&self.session_id, &self.run_id) {
             self.services.discard_pending_steers(&self.session_id);
         }
+    }
+}
+
+enum RunStart {
+    Prompt(Box<Message>),
+    /// Continue a turn that stopped for tool confirmations.
+    Resume,
+}
+
+/// Stops the run when its connection goes away, unless runs are kept.
+struct RunTask {
+    _stop_on_drop: Option<(ActiveRunDropGuard, AbortOnDropHandle<()>)>,
+}
+
+type RunEvents = BoxStream<'static, Result<crate::agents::AgentEvent>>;
+
+/// A run whose turn starts on `start`, or when its connection goes away before that.
+struct PreparedRun {
+    task: RunTask,
+    events: RunEvents,
+    go: oneshot::Sender<()>,
+    started: oneshot::Receiver<Result<bool>>,
+}
+
+impl PreparedRun {
+    /// Returns `None` when there was no turn to resume.
+    async fn start(self) -> Result<Option<(RunTask, RunEvents)>> {
+        let _ = self.go.send(());
+        let started = self.started.await??;
+        Ok(started.then_some((self.task, self.events)))
+    }
+}
+
+/// Lives in the task that drives a run, so the run is over however that task ends.
+struct RunEnd {
+    services: Arc<StateMachineServices>,
+    session_id: String,
+    run_id: String,
+    output: SharedRunOutput,
+}
+
+impl Drop for RunEnd {
+    fn drop(&mut self) {
+        let runs = &self.services.runtime.runs;
+        if runs.remove_agent_run(&self.session_id, &self.run_id) {
+            self.services.discard_pending_steers(&self.session_id);
+        }
+        self.output.finish();
+    }
+}
+
+async fn mark_all_saved(services: &StateMachineServices, session_id: &str, output: &RunOutput) {
+    match services.session_manager.get_session(session_id, true).await {
+        Ok(session) => output.all_saved(&session.conversation.unwrap_or_default()),
+        Err(error) => warn!(session_id, %error, "Failed to read what a run has saved"),
     }
 }
 
@@ -289,6 +355,8 @@ pub struct AcpConnectionOptions {
     /// When set, new sessions use this host-controlled working directory instead
     /// of the `cwd` the connecting client sends (see `AcpServerFactoryConfig`).
     pub session_cwd: Option<std::path::PathBuf>,
+    /// See `AcpServerFactoryConfig::keep_runs`.
+    pub keep_runs: bool,
     pub live_voice: Arc<LiveVoiceService>,
 }
 
@@ -338,6 +406,7 @@ pub struct AcpConnection {
     provider_inventory: ProviderInventoryService,
     additional_source_roots: Vec<SourceRoot>,
     session_cwd: Option<PathBuf>,
+    keep_runs: bool,
     recipe_path_cache: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 
@@ -910,6 +979,7 @@ impl AcpConnection {
             session_id: session_id.to_string(),
             run_id: run_id.to_string(),
             cancel_token: CancellationToken::new(),
+            disarmed: false,
         });
     }
 
@@ -1043,6 +1113,7 @@ impl AcpConnection {
             provider_inventory,
             additional_source_roots: options.additional_source_roots,
             session_cwd: options.session_cwd,
+            keep_runs: options.keep_runs,
             recipe_path_cache: Arc::new(Mutex::new(HashMap::new())),
         })
     }
@@ -1613,11 +1684,14 @@ impl AcpConnection {
             RequestPermissionRequest::new(session_id, tool_call_update, options);
         let request_id = request.request_id;
         let services = Arc::clone(&self.services);
+        let keep_runs = self.keep_runs;
 
         cx.send_request(permission_request)
             .on_receiving_result(move |result| async move {
                 let permission = match result {
                     Ok(response) => outcome_to_confirmation(&response.outcome).permission,
+                    // Nobody answered: ask again when a client loads the session.
+                    Err(e) if keep_runs && is_incoming_transport_closed(&e) => return Ok(()),
                     Err(e) => {
                         error!(error = ?e, "permission request failed");
                         Permission::Cancel
@@ -1637,6 +1711,10 @@ impl AcpConnection {
                     if let Some(cancel_token) = target.cancel_token {
                         cancel_token.cancel();
                     }
+                } else if let Some(output) =
+                    services.runtime.runs.agent_run_output(&target.session_id)
+                {
+                    output.forget_question(&request_id);
                 }
                 Ok(())
             })?;
@@ -1953,6 +2031,106 @@ impl AcpConnection {
         }
     }
 
+    /// Whether the run is over for this connection. A kept run that is still going when
+    /// its connection stops watching is not.
+    async fn stop_watching(&self, session_id: &str, run_id: &str, failed: bool) -> bool {
+        let still_running = self.runs().agent_run_id(session_id).as_deref() == Some(run_id);
+        if self.keep_runs && failed && still_running {
+            return false;
+        }
+        self.clear_active_run(session_id, run_id).await;
+        true
+    }
+
+    /// Gives the turn its own task, so that it can outlive this connection.
+    fn spawn_run(
+        &self,
+        guard: ActiveRunDropGuard,
+        start: RunStart,
+        #[cfg(feature = "otel")] trace_cx: opentelemetry::Context,
+    ) -> PreparedRun {
+        let output = self
+            .runs()
+            .agent_run_output(&guard.session_id)
+            .unwrap_or_default();
+        let events = output.begin();
+        let end = RunEnd {
+            services: Arc::clone(&self.services),
+            session_id: guard.session_id.clone(),
+            run_id: guard.run_id.clone(),
+            output: Arc::clone(&output),
+        };
+        let session_config = SessionConfig {
+            id: guard.session_id.clone(),
+            schedule_id: None,
+            max_turns: None,
+        };
+        let cancel_token = guard.cancel_token.clone();
+        let services = Arc::clone(&self.services);
+        let session_id = guard.session_id.clone();
+        let keep_runs = self.keep_runs;
+        let (go, may_start) = oneshot::channel();
+        let (started_tx, started) = oneshot::channel();
+        let run = async move {
+            let _end = end;
+            let _ = may_start.await;
+            if keep_runs {
+                mark_all_saved(&services, &session_id, &output).await;
+            }
+            let stream = match start {
+                RunStart::Prompt(message) => services
+                    .reply(*message, session_config, Some(cancel_token))
+                    .await
+                    .map(Some),
+                RunStart::Resume => services.resume_turn(session_config, cancel_token).await,
+            };
+            let mut stream = match stream {
+                Ok(Some(stream)) => stream,
+                Ok(None) => {
+                    let _ = started_tx.send(Ok(false));
+                    return;
+                }
+                Err(error) => {
+                    let _ = started_tx.send(Err(error));
+                    return;
+                }
+            };
+            let _ = started_tx.send(Ok(true));
+            while let Some(event) = stream.next().await {
+                // Both are emitted only after everything before them was saved, and the
+                // turn makes no progress until it is polled again.
+                let all_saved = matches!(
+                    event,
+                    Ok(crate::agents::AgentEvent::Usage(_)
+                        | crate::agents::AgentEvent::HistoryReplaced(_))
+                );
+                output.publish(event.map_err(|error| error.to_string()));
+                if keep_runs && all_saved {
+                    mark_all_saved(&services, &session_id, &output).await;
+                }
+            }
+        };
+        // Entering the connection's span replaces the trace context, so attach that inside it.
+        #[cfg(feature = "otel")]
+        let run = opentelemetry::context::FutureExt::with_context(run, trace_cx);
+        let task = AbortOnDropHandle::new(tokio::spawn(run.in_current_span()));
+        let stop_on_drop = if self.keep_runs {
+            guard.disarm();
+            task.detach();
+            None
+        } else {
+            Some((guard, task))
+        };
+        PreparedRun {
+            task: RunTask {
+                _stop_on_drop: stop_on_drop,
+            },
+            events,
+            go,
+            started,
+        }
+    }
+
     async fn require_active_run(
         &self,
         session_id: &str,
@@ -2123,10 +2301,10 @@ impl AcpConnection {
         session_id: &str,
         cancel_token: &CancellationToken,
         mut stream: BoxStream<'_, Result<crate::agents::AgentEvent>>,
+        mut tool_requests: HashMap<String, ToolRequest>,
     ) -> Result<AgentStreamOutcome, agent_client_protocol::Error> {
         let mut output_token_limit_reached = false;
         let mut output_limit = OutputTokenLimitTracker::default();
-        let mut tool_requests = HashMap::new();
         let mut chain_tracker = ToolChainTracker::default();
         let mut last_message_was_error = false;
         let mut context_limit = None;
@@ -2321,31 +2499,18 @@ impl AcpConnection {
         // Frees the run if this future is dropped mid-prompt (e.g. the roaming
         // connection carrying it is revoked or lost); a normal completion's
         // explicit clear wins and makes the guard's cleanup a no-op.
-        let _run_guard = ActiveRunDropGuard {
+        let run_guard = ActiveRunDropGuard {
             services: Arc::clone(&self.services),
             session_id: session_id.clone(),
             run_id: run_id.clone(),
             cancel_token: cancel_token.clone(),
+            disarmed: false,
         };
 
         if cancel_token.is_cancelled() {
             self.clear_active_run(&session_id, &run_id).await;
             Self::send_active_run_update(cx, &args.session_id, None)?;
             return Ok(PromptResponse::new(StopReason::Cancelled));
-        }
-
-        if let Err(error) = Self::send_active_run_update(cx, &args.session_id, Some(&run_id)) {
-            self.clear_active_run(&session_id, &run_id).await;
-            return Err(error);
-        }
-
-        if let Err(error) = self
-            .send_local_inference_progress_update(cx, &args.session_id, &session_id)
-            .await
-        {
-            self.clear_active_run(&session_id, &run_id).await;
-            let _ = Self::send_active_run_update(cx, &args.session_id, None);
-            return Err(error);
         }
 
         let user_message = Self::convert_acp_prompt_to_message(&args.prompt);
@@ -2355,19 +2520,29 @@ impl AcpConnection {
         #[cfg(feature = "otel")]
         let trace_cx =
             crate::otel::trace_context::extract_from_meta(args.meta.as_ref()).unwrap_or_default();
-        let session_config = SessionConfig {
-            id: session_id.clone(),
-            schedule_id: None,
-            max_turns: None,
-        };
+        let run = self.spawn_run(
+            run_guard,
+            RunStart::Prompt(Box::new(user_message)),
+            #[cfg(feature = "otel")]
+            trace_cx.clone(),
+        );
 
-        let reply = self
-            .services
-            .reply(user_message, session_config, Some(cancel_token.clone()));
-        #[cfg(feature = "otel")]
-        let reply = opentelemetry::context::FutureExt::with_context(reply, trace_cx.clone());
-        let stream = match reply.await {
-            Ok(stream) => stream,
+        if let Err(error) = Self::send_active_run_update(cx, &args.session_id, Some(&run_id)) {
+            self.stop_watching(&session_id, &run_id, true).await;
+            return Err(error);
+        }
+
+        if let Err(error) = self
+            .send_local_inference_progress_update(cx, &args.session_id, &session_id)
+            .await
+        {
+            self.stop_watching(&session_id, &run_id, true).await;
+            let _ = Self::send_active_run_update(cx, &args.session_id, None);
+            return Err(error);
+        }
+
+        let (_run, stream) = match run.start().await {
+            Ok(run) => run.expect("a prompt always starts a turn"),
             Err(error) => {
                 self.clear_active_run(&session_id, &run_id).await;
                 let _ = Self::send_active_run_update(cx, &args.session_id, None);
@@ -2375,13 +2550,21 @@ impl AcpConnection {
                     .data(format!("Error getting agent reply: {error}")));
             }
         };
-        let forward =
-            self.forward_agent_stream(cx, &args.session_id, &session_id, &cancel_token, stream);
+        let forward = self.forward_agent_stream(
+            cx,
+            &args.session_id,
+            &session_id,
+            &cancel_token,
+            stream,
+            HashMap::new(),
+        );
         #[cfg(feature = "otel")]
         let forward = opentelemetry::context::FutureExt::with_context(forward, trace_cx);
         let stream_result = forward.await;
-        self.clear_active_run(&session_id, &run_id).await;
-        Self::send_active_run_update(cx, &args.session_id, None)?;
+        let failed = stream_result.is_err();
+        if self.stop_watching(&session_id, &run_id, failed).await {
+            Self::send_active_run_update(cx, &args.session_id, None)?;
+        }
         let usage_result = self
             .send_session_usage_updates(cx, &args.session_id, &session_id, &mut None)
             .await;
@@ -2762,6 +2945,7 @@ pub async fn run(builtins: Vec<String>, enable_scheduler: bool) -> Result<()> {
             additional_source_roots: Vec::new(),
             session_cwd: None,
             enable_scheduler,
+            keep_runs: false,
         },
     );
     let connection = server.create_connection().await?;
@@ -3753,6 +3937,7 @@ print(\"hello, world\")
             services,
             additional_source_roots: Vec::new(),
             session_cwd: None,
+            keep_runs: false,
             live_voice,
         })
         .await
@@ -3884,6 +4069,7 @@ print(\"hello, world\")
                 services,
                 additional_source_roots: Vec::new(),
                 session_cwd: None,
+                keep_runs: false,
                 live_voice,
             })
             .await
@@ -4149,6 +4335,7 @@ print(\"hello, world\")
                             services,
                             additional_source_roots: Vec::new(),
                             session_cwd: None,
+                            keep_runs: false,
                             live_voice,
                         })
                         .await

@@ -420,6 +420,7 @@ pub struct TestAcpServer {
     provider_factory: AcpProviderFactory,
     builtins: Vec<String>,
     config_dir: PathBuf,
+    pub keep_runs: bool,
 }
 
 impl TestAcpServer {
@@ -446,6 +447,7 @@ impl TestAcpServer {
             services: Arc::clone(&self.services),
             additional_source_roots: Vec::new(),
             session_cwd: None,
+            keep_runs: self.keep_runs,
             live_voice,
         })
         .await
@@ -511,6 +513,7 @@ pub async fn start_test_acp_server(
         provider_factory,
         builtins: builtins.to_vec(),
         config_dir: data_root.to_path_buf(),
+        keep_runs: false,
     }
 }
 

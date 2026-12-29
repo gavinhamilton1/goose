@@ -7,6 +7,7 @@ use super::tool_calls::conversion::{
 };
 use super::tool_calls::enrichment::tool_chain_summary;
 use super::*;
+use crate::agents::PickedUpRun;
 use agent_client_protocol::schema::v1::ToolCall;
 
 fn replay_audience_annotations(audience: &[Role]) -> Annotations {
@@ -219,7 +220,88 @@ fn replay_conversation_to_client(
     Ok(skipped)
 }
 
+struct WatchedRun {
+    run_id: String,
+    cancel_token: CancellationToken,
+    stream: RunEvents,
+    task: Option<RunTask>,
+}
+
+fn tool_requests_in(conversation: &Conversation) -> HashMap<String, ToolRequest> {
+    conversation
+        .messages()
+        .iter()
+        .flat_map(|message| &message.content)
+        .filter_map(|content| match content {
+            MessageContent::ToolRequest(request) => Some((request.id.clone(), request.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 impl AcpConnection {
+    /// The session's kept run, when its connection was lost and nobody watches it now.
+    fn pick_up_run(&self, session_id: &str) -> Option<(PickedUpRun, String, CancellationToken)> {
+        if !self.keep_runs {
+            return None;
+        }
+        let runs = self.runs();
+        Some((
+            runs.agent_run_output(session_id)?.watch()?,
+            runs.agent_run_id(session_id)?,
+            runs.agent_cancel_token(session_id)?,
+        ))
+    }
+
+    /// Sends the run's output to this connection's client until the run ends.
+    fn spawn_watcher(
+        self: &Arc<Self>,
+        cx: &ConnectionTo<Client>,
+        session_id: &str,
+        run: WatchedRun,
+        tool_requests: HashMap<String, ToolRequest>,
+    ) -> Result<(), agent_client_protocol::Error> {
+        let connection = Arc::clone(self);
+        let task_cx = cx.clone();
+        let session_id = session_id.to_string();
+        cx.spawn(async move {
+            let _task = run.task;
+            let acp_session_id = SessionId::new(session_id.clone());
+            let result = connection
+                .forward_agent_stream(
+                    &task_cx,
+                    &acp_session_id,
+                    &session_id,
+                    &run.cancel_token,
+                    run.stream,
+                    tool_requests,
+                )
+                .await;
+            if let Err(error) = connection
+                .send_session_usage_updates(&task_cx, &acp_session_id, &session_id, &mut None)
+                .await
+            {
+                warn!(
+                    session_id,
+                    ?error,
+                    "Failed to update usage after resumed ACP turn"
+                );
+            }
+            if connection
+                .stop_watching(&session_id, &run.run_id, result.is_err())
+                .await
+            {
+                if let Err(error) = Self::send_active_run_update(&task_cx, &acp_session_id, None) {
+                    warn!(session_id, ?error, "Failed to clear resumed ACP run status");
+                }
+            }
+            if let Err(error) = result {
+                warn!(session_id, ?error, "Resumed ACP state-machine turn failed");
+            }
+            Ok(())
+        })
+    }
+
     fn resend_pending_tool_permissions(
         &self,
         cx: &ConnectionTo<Client>,
@@ -265,17 +347,24 @@ impl AcpConnection {
             return Err(error);
         }
 
-        let session_config = SessionConfig {
-            id: session_id.to_string(),
-            schedule_id: None,
-            max_turns: None,
+        let run_guard = ActiveRunDropGuard {
+            services: Arc::clone(&self.services),
+            session_id: session_id.to_string(),
+            run_id: run_id.clone(),
+            cancel_token: cancel_token.clone(),
+            disarmed: false,
         };
-        let stream = match self
-            .services
-            .resume_turn(session_config, cancel_token.clone())
-            .await
-        {
-            Ok(Some(stream)) => stream,
+        let started = self
+            .spawn_run(
+                run_guard,
+                RunStart::Resume,
+                #[cfg(feature = "otel")]
+                opentelemetry::Context::current(),
+            )
+            .start()
+            .await;
+        let (run, stream) = match started {
+            Ok(Some(run)) => run,
             Ok(None) => {
                 self.clear_active_run(session_id, &run_id).await;
                 Self::send_active_run_update(cx, &acp_session_id, None)?;
@@ -290,62 +379,17 @@ impl AcpConnection {
             }
         };
 
-        let server = Arc::clone(self);
-        let task_cx = cx.clone();
-        let task_session_id = session_id.to_string();
-        let task_run_id = run_id.clone();
-        let task_cancel_token = cancel_token.clone();
-        let task_acp_session_id = acp_session_id.clone();
-        if let Err(error) = cx.spawn(async move {
-            let _run_guard = ActiveRunDropGuard {
-                services: Arc::clone(&server.services),
-                session_id: task_session_id.clone(),
-                run_id: task_run_id.clone(),
-                cancel_token: task_cancel_token.clone(),
-            };
-            let result = server
-                .forward_agent_stream(
-                    &task_cx,
-                    &task_acp_session_id,
-                    &task_session_id,
-                    &task_cancel_token,
-                    stream,
-                )
-                .await;
-            if let Err(error) = server
-                .send_session_usage_updates(
-                    &task_cx,
-                    &task_acp_session_id,
-                    &task_session_id,
-                    &mut None,
-                )
-                .await
-            {
-                warn!(
-                    session_id = task_session_id,
-                    ?error,
-                    "Failed to update usage after resumed ACP turn"
-                );
-            }
-            server
-                .clear_active_run(&task_session_id, &task_run_id)
-                .await;
-            if let Err(error) = Self::send_active_run_update(&task_cx, &task_acp_session_id, None) {
-                warn!(
-                    session_id = task_session_id,
-                    ?error,
-                    "Failed to clear resumed ACP run status"
-                );
-            }
-            if let Err(error) = result {
-                warn!(
-                    session_id = task_session_id,
-                    ?error,
-                    "Resumed ACP state-machine turn failed"
-                );
-            }
-            Ok(())
-        }) {
+        if let Err(error) = self.spawn_watcher(
+            cx,
+            session_id,
+            WatchedRun {
+                run_id: run_id.clone(),
+                cancel_token: cancel_token.clone(),
+                stream,
+                task: Some(run),
+            },
+            HashMap::new(),
+        ) {
             cancel_token.cancel();
             self.clear_active_run(session_id, &run_id).await;
             let _ = Self::send_active_run_update(cx, &SessionId::new(session_id), None);
@@ -376,6 +420,7 @@ impl AcpConnection {
 
         let session_id_str = args.session_id.0.to_string();
 
+        let picked_up = self.pick_up_run(&session_id_str);
         let mut session = self
             .services
             .session_manager
@@ -410,6 +455,16 @@ impl AcpConnection {
                 .conversation
                 .as_ref()
                 .is_some_and(has_unapplied_tool_confirmation_response);
+        let picked_up = picked_up.map(|(run, run_id, cancel_token)| {
+            let conversation = session.conversation.clone().unwrap_or_default();
+            let run = WatchedRun {
+                run_id,
+                cancel_token,
+                stream: run.events_after(&conversation),
+                task: None,
+            };
+            (run, tool_requests_in(&conversation))
+        });
         let extension_results = self.prepare_acp_session(cx, &session).await?;
         self.pending_providers.lock().await.remove(&session_id_str);
         self.register_acp_session(session_id_str.clone()).await;
@@ -453,7 +508,17 @@ impl AcpConnection {
         let already_running = self.runs().agent_run_id(&session_id_str).is_some();
         // An agent session has no turn to resume, so the client would see a run start and stop.
         let runs_on_agent = matches!(backend, Backend::Agent(_));
-        if awaiting_confirmation && !is_subagent && !already_running && !runs_on_agent {
+        if let Some((run, tool_requests)) = picked_up {
+            Self::send_active_run_update(cx, &args.session_id, Some(&run.run_id))?;
+            let cancel_token = run.cancel_token.clone();
+            self.spawn_watcher(cx, &session_id_str, run, tool_requests)?;
+            self.resend_pending_tool_permissions(
+                cx,
+                &session_id_str,
+                &pending_confirmations,
+                Some(cancel_token),
+            )?;
+        } else if awaiting_confirmation && !is_subagent && !already_running && !runs_on_agent {
             self.start_resumed_state_machine_turn(cx, &session_id_str, &pending_confirmations)
                 .await?;
         }

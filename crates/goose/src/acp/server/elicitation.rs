@@ -6,7 +6,8 @@ use agent_client_protocol::schema::v1::{
     CLIENT_METHOD_NAMES,
 };
 use agent_client_protocol::{
-    Client, ConnectionTo, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse, UntypedMessage,
+    is_incoming_transport_closed, Client, ConnectionTo, JsonRpcMessage, JsonRpcRequest,
+    JsonRpcResponse, UntypedMessage,
 };
 use tracing::warn;
 
@@ -105,7 +106,8 @@ impl super::AcpConnection {
         )
         .meta(meta);
 
-        let callback_session_manager = Arc::clone(&self.services.session_manager);
+        let callback_services = Arc::clone(&self.services);
+        let keep_runs = self.keep_runs;
         let callback_session_id = session_id.to_string();
         let callback_elicitation_id = elicitation_id.to_string();
         if let Err(error) = cx
@@ -113,6 +115,10 @@ impl super::AcpConnection {
             .on_receiving_result(move |result| async move {
                 let response = match result {
                     Ok(response) => elicitation_response_from_acp(response.0),
+                    // Nobody answered: ask again when a client loads the session.
+                    Err(error) if keep_runs && is_incoming_transport_closed(&error) => {
+                        return Ok(());
+                    }
                     Err(error) => {
                         warn!(
                             error = %error,
@@ -125,12 +131,19 @@ impl super::AcpConnection {
                 };
 
                 record_acp_elicitation_response(
-                    &callback_session_manager,
+                    &callback_services.session_manager,
                     &callback_session_id,
                     &callback_elicitation_id,
                     response,
                 )
                 .await;
+                if let Some(output) = callback_services
+                    .runtime
+                    .runs
+                    .agent_run_output(&callback_session_id)
+                {
+                    output.forget_question(&callback_elicitation_id);
+                }
 
                 Ok(())
             })

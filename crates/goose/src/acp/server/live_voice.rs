@@ -216,6 +216,7 @@ impl AcpConnection {
             session_id: session_id.clone(),
             run_id: run_id.clone(),
             cancel_token: cancel_token.clone(),
+            disarmed: false,
         };
 
         Ok(async move {

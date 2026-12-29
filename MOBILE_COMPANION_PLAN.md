@@ -14,7 +14,7 @@ Status: proposal, 2026-12-28, based on `develop` at `250d77def`. Phase 0 prototy
 - **The bridge is a blind relay.** Laptop and phone both dial out to a Cloudflare Durable Object, which joins the two connections. A second TLS 1.3 session runs *inside* them, end to end, so Cloudflare sees ciphertext and metadata only. No inbound ports are opened.
 - **A paired phone is equivalent to shell access.** Keys live in phone hardware, the laptop makes every authorization decision, and dangerous actions need a fresh biometric signature.
 - **Accounts never grant access to a laptop.** They control use of the relay. Only pairing, approved on the laptop, lets a phone in, so a breached account or support desk cannot run commands (section 7).
-- **Apple approval is the biggest non-technical risk.** One App Store rule may be read as limiting this kind of app to the local network. Ask Apple before building the app (section 7.6).
+- **Gosling is a messaging client, not a remote desktop.** It sends requests to goose and shows the replies; it never shows or controls the computer's screen. Describe it that way in store listings and review notes (section 7.6).
 - **Three backend changes must come before the app** (section 3). The most important: today, if the client that sent a prompt disconnects, goose cancels the run. A phone going to sleep would kill your work.
 
 ## 2. What goose does today
@@ -43,9 +43,17 @@ Desktop starts a separate `goose serve` for each chat window (`createChat` in `u
 **Change:** run one server per desktop app and attach every window to it. `GooseServeLeaseRegistry` already lets a lease hold several windows. Audit code that relies on the process working directory, since windows currently start servers in different folders. Keep the server alive in the menu bar or tray when remote access is on.
 
 ### 3.2 Runs that outlive a connection
-`ActiveRunDropGuard` in `crates/goose/src/acp/server.rs` cancels the run when the prompting connection drops.
+By default goose cancels a run when the connection that prompted it drops.
 
 **Change:** the server owns the run. For opted-in clients, disconnecting only detaches. Stopping requires an explicit cancel, a revocation or a host-side limit.
+
+**Status, 2026-12-28: working in goose, off by default.** `goose serve --keep-runs` keeps a run going when its connection is lost. `session/load` then sends the saved history, anything not yet saved, and live output, with nothing missing or repeated. A pending approval waits instead of counting as a refusal. Closing the session or cancelling still stops the run, and so does losing a goose roaming connection, because revoking a roaming peer has to stop its work.
+
+Still to do:
+- The laptop bridge starts a separate goose for each phone connection, so Gosling doesn't benefit yet. It must use one lasting server, and close a phone's old connection when a new one arrives.
+- Revoking a phone must cancel its kept runs.
+- A limit on how long a run, or an approval, may go unattended.
+- Runs don't survive goose itself restarting.
 
 ### 3.3 Several clients on one session
 Streamed output and approval requests go only to the connection that sent the prompt. A failed approval request becomes a cancel.
@@ -264,7 +272,7 @@ goose is open source, so someone could remove the indicators from their own buil
 
 | Topic | What it means here |
 |---|---|
-| **Apple 4.2.7, remote desktop clients** | For apps that mirror specific software, requires a user-owned host **on the local network**. Our app is a native client using an API, not a screen mirror, so we have an argument that it doesn't apply. That is our reading, not Apple's. The project's own `goose-ios` client, which connects to a remote agent, was reported as being in the App Store in January 2026. That is encouraging, but approval of one app doesn't bind Apple on another. **Ask Apple in phase 0** |
+| **Apple 4.2.7, remote desktop clients** | Covers apps that mirror software running on another computer, and requires a local network. Gosling mirrors nothing: it exchanges messages with goose, as Claude's mobile app does with Claude Code sessions on a computer. We read the rule as not applying. Low risk, but a reviewer could misread the app, so explain this in the review notes and test it with an early external TestFlight beta |
 | Apple 2.1, review access | Reviewers need a working laptop to connect to. Provide an isolated demo host with fake data |
 | Apple 2.5.2 and 4.7, downloaded code and mini apps | Agent code runs on the laptop. MCP Apps shown in the phone app raise extra duties, so leave them out of the first release |
 | Apple 5.1.2, third-party AI | Before the first prompt, name the AI provider that receives data and get permission. Ask again when the provider changes |
@@ -282,8 +290,8 @@ Each phase ends at a gate; do not start the next until it passes.
 **Phase 0: prove the risky parts**
 - Inner TLS through a Durable Object, using hardware keys, on a real iPhone and Android phone over cellular.
 - The Rust core running inside native iPhone and Android apps, including streaming.
-- Ask Apple about 4.2.7, and the goose stewards about the Gosling name and whether they want this upstream. Run a trademark search before paying for final logo work.
-- *Gate:* both prototypes work, reconnection is reliable, and cost and latency are measured. No app work beyond the prototype until there is an acceptable reading on 4.2.7. If inner TLS with hardware keys fails, revisit iroh.
+- Ask the goose stewards about the Gosling name and whether they want this upstream. Run a trademark search before paying for final logo work.
+- *Gate:* both prototypes work, reconnection is reliable, and cost and latency are measured. If inner TLS with hardware keys fails, revisit iroh.
 
 *Status, 2026-12-28: the relay works on Cloudflare, tested with the laptop and a command-line phone on one Mac. Gate not yet passed.*
 
@@ -300,7 +308,7 @@ Each phase ends at a gate; do not start the next until it passes.
 
 The two ends shared one home connection, so cellular results will differ.
 
-Still open: real phones, cellular, resuming a task mid-stream (needs phase 1), cost, and the questions for Apple and the goose stewards.
+Still open: real phones, cellular, resuming a task mid-stream (needs phase 1), cost, and the questions for the goose stewards.
 
 Learned while building:
 - Flow control needs its own path, because two busy endpoints otherwise deadlock.
@@ -354,7 +362,7 @@ Learned while building:
 
 | Risk | Response |
 |---|---|
-| Apple rejects the app under 4.2.7 | Ask first. Fallbacks: LAN-only on iOS, a web client, or Android first |
+| An Apple reviewer mistakes the app for a remote desktop | Clear review notes and an early TestFlight beta; appeal if needed |
 | Covert use against another person | Section 7.3. Residual risk remains |
 | Running a service outlasts building it | Beta without promises until on-call and support are staffed |
 | `_goose/unstable/*` methods change | Negotiate versions at connect; support a defined range; deny unknowns |

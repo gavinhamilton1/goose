@@ -15,6 +15,7 @@ pub mod prompt_manager;
 pub mod provider_manager;
 pub mod reply_parts;
 pub mod retry;
+mod run_output;
 #[cfg(feature = "scheduler")]
 mod schedule_tool;
 mod services;
@@ -43,6 +44,7 @@ pub use oi_kit_agent::mcp::{
     container, malware_check as extension_malware_check, tool_schema_normalize,
 };
 pub use prompt_manager::PromptManager;
+pub(crate) use run_output::{PickedUpRun, RunOutput, SharedRunOutput};
 #[cfg(feature = "scheduler")]
 pub use schedule_tool::ScheduleTool;
 pub use services::{GoosePlatform, StateMachineServices, StateMachineServicesConfig, TurnSettings};

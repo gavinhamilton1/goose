@@ -3,12 +3,14 @@ use std::{
     sync::{Mutex, OnceLock, Weak},
 };
 
+use super::run_output::SharedRunOutput;
 use super::services::StateMachineServices;
 use tokio_util::sync::CancellationToken;
 
 struct ActiveRun {
     run_id: String,
     cancel_token: CancellationToken,
+    output: SharedRunOutput,
 }
 
 struct SessionRunState {
@@ -61,6 +63,7 @@ impl ActiveRunRegistry {
                 agent_run: Some(ActiveRun {
                     run_id,
                     cancel_token,
+                    output: SharedRunOutput::default(),
                 }),
                 live_active: false,
             },
@@ -89,6 +92,7 @@ impl ActiveRunRegistry {
         state.agent_run = Some(ActiveRun {
             run_id,
             cancel_token,
+            output: SharedRunOutput::default(),
         });
         Ok(())
     }
@@ -109,6 +113,15 @@ impl ActiveRunRegistry {
             .get(session_id)
             .and_then(|state| state.agent_run.as_ref())
             .map(|run| run.cancel_token.clone())
+    }
+
+    pub(crate) fn agent_run_output(&self, session_id: &str) -> Option<SharedRunOutput> {
+        self.runs_by_session
+            .lock()
+            .expect("active run lock poisoned")
+            .get(session_id)
+            .and_then(|state| state.agent_run.as_ref())
+            .map(|run| run.output.clone())
     }
 
     pub(crate) fn cancel_agent_run(&self, session_id: &str) {
@@ -177,7 +190,7 @@ impl ActiveRunRegistry {
         }
     }
 
-    pub(crate) fn is_active(&self, session_id: &str) -> bool {
+    pub fn is_active(&self, session_id: &str) -> bool {
         self.runs_by_session
             .lock()
             .expect("active run lock poisoned")

@@ -693,6 +693,7 @@ Start goose as an Agent Client Protocol (ACP) server over HTTP and WebSocket.
 - **`--with-builtin <NAME>`**: Enable built-in extensions by name. Can be passed multiple times or as a comma-separated list. Defaults to `developer` when omitted.
 - **`--dangerously-unauthenticated`**: Run without ACP authentication. Use only for local trusted clients.
 - **`--enable-scheduler`**: Enable scheduled recipe execution. Disabled by default.
+- **`--keep-runs`**: Keep a task running when its client disconnects without closing the session. A client that loads the session again picks the task up, including any approval it is waiting for. Disabled by default. Tasks started by a [roaming](/docs/guides/roaming-agents) peer always stop when it disconnects.
 
 **Usage:**
 ```bash

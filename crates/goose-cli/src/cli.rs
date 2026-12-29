@@ -930,6 +930,12 @@ enum Command {
         #[arg(long, help = "Enable scheduled recipe execution")]
         enable_scheduler: bool,
 
+        #[arg(
+            long,
+            help = "Keep a task running when its client disconnects, so it can be picked up again; tasks started over --roam still stop"
+        )]
+        keep_runs: bool,
+
         /// Also expose this server over goose roam (p2p) so paired devices can connect remotely
         #[cfg(feature = "roaming")]
         #[arg(
@@ -1577,6 +1583,7 @@ struct ServeCommandArgs {
     dangerously_unauthenticated: bool,
     allowed_origins: Vec<String>,
     enable_scheduler: bool,
+    keep_runs: bool,
     #[cfg(feature = "roaming")]
     roam: bool,
 }
@@ -1722,6 +1729,7 @@ async fn handle_serve_command(args: ServeCommandArgs) -> Result<()> {
         dangerously_unauthenticated,
         allowed_origins,
         enable_scheduler,
+        keep_runs,
         #[cfg(feature = "roaming")]
         roam,
     } = args;
@@ -1747,6 +1755,7 @@ async fn handle_serve_command(args: ServeCommandArgs) -> Result<()> {
         additional_source_roots,
         session_cwd: None,
         enable_scheduler,
+        keep_runs,
     }));
     let env_secret = std::env::var(GOOSE_SERVER_SECRET_KEY_ENV)
         .ok()
@@ -2872,6 +2881,7 @@ pub async fn cli() -> anyhow::Result<()> {
             dangerously_unauthenticated,
             allowed_origins,
             enable_scheduler,
+            keep_runs,
             #[cfg(feature = "roaming")]
             roam,
         }) => {
@@ -2886,6 +2896,7 @@ pub async fn cli() -> anyhow::Result<()> {
                 dangerously_unauthenticated,
                 allowed_origins,
                 enable_scheduler,
+                keep_runs,
                 #[cfg(feature = "roaming")]
                 roam,
             })

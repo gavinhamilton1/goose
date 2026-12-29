@@ -25,6 +25,7 @@ fn test_acp_router(dir: &tempfile::TempDir) -> Router {
         additional_source_roots: Vec::new(),
         session_cwd: None,
         enable_scheduler: false,
+        keep_runs: false,
     }));
     create_acp_router(server)
 }
@@ -37,6 +38,7 @@ fn test_authenticated_acp_router(dir: &tempfile::TempDir) -> Router {
         additional_source_roots: Vec::new(),
         session_cwd: None,
         enable_scheduler: false,
+        keep_runs: false,
     }));
     create_router(server, SECRET.to_string(), true, Vec::new())
 }
@@ -53,6 +55,7 @@ fn test_router_with_origins(
         additional_source_roots: Vec::new(),
         session_cwd: None,
         enable_scheduler: false,
+        keep_runs: false,
     }));
     create_router(
         server,
