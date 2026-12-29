@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use goose_mobile::{Connection, Event};
+use goose_mobile::{Connection, Event, GoslingError};
 use serde_json::{json, Value};
 use tokio::io::{
     AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf,
@@ -274,4 +274,10 @@ async fn a_chat_that_is_gone_is_reported() {
         .await;
     let message = "Resource not found".into();
     assert_eq!(next(&connection).await, Some(Event::OpenFailed { message }));
+}
+
+#[test]
+fn a_removed_phone_is_told_to_pair_again() {
+    let error = GoslingError::from(anyhow::Error::from(goose_remote::DeviceRefused));
+    assert!(matches!(error, GoslingError::NotAccepted));
 }

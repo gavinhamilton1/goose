@@ -195,7 +195,7 @@ class Session(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun openPhone(): Phone = phone ?: withContext(Dispatchers.IO) {
-        Phone(PhoneIdentity(), relaySeed(getApplication()), "${Build.MANUFACTURER} ${Build.MODEL}")
+        Phone(PhoneIdentity(getApplication()), relaySeed(getApplication()), "${Build.MANUFACTURER} ${Build.MODEL}")
     }.also { phone = it }
 
     private suspend fun follow(opened: Connection) {

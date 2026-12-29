@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "YAML 檔案"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "「{label}」要求配對。請核對剛開啟的視窗中的數字。"
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "取消"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "選擇…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "已連線"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "連線"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "已複製"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "複製代碼"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "在手機上的 Gosling App 中與這台電腦上的 goose 聊天。需要 Goose 保持開啟且電腦未休眠。"
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "允許遠端存取"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "此代碼已過期。"
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "手機聊天使用的資料夾"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose 從這裡開始工作，但它的命令也能存取其他資料夾。"
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "關閉遠端存取後才能變更這些設定。"
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "新代碼"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "還沒有已配對的手機。"
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "未連線"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "配對手機"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "無法取得配對代碼：{message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "已配對的手機"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "手機只能看到在手機上開始的聊天，看不到你在這裡的聊天。"
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "配對 QR Code"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "正在取得配對代碼…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "中繼位址"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "在這台電腦和你的手機之間傳遞加密訊息。中繼無法讀取訊息內容。變更後需要重新配對手機。"
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "移除"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "它會立即中斷連線，正在執行的工作也會停止。要再次使用，必須重新配對。"
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "移除 {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "要移除「{label}」嗎？"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "用 Gosling 掃描，或複製代碼並貼到其中。"
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "請勿分享。它只能使用一次，而且你仍需在這裡允許該手機。"
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "遠端存取已停止：{message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "已關閉。任何手機都無法連線。"
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "無法連線至中繼。正在重試…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "已開啟。已配對的手機可以連線。"
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "正在啟動…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "正在停止從手機啟動的工作…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, other {剩餘 # 秒}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "遠端存取"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "已配對的手機可以讓 goose 在這台電腦上執行命令和變更檔案。在「自主」模式下，goose 會直接執行而不詢問。"
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "重設供應商與模型"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "提示"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "遠端存取"
   },
   "settingsView.title": {
     "defaultMessage": "設定"

@@ -18,6 +18,10 @@ use crate::pairing::{PairingOffer, PairingRequest};
 use crate::tls;
 use crate::trust::{TrustStore, TrustedDevice};
 
+#[derive(Debug, thiserror::Error)]
+#[error("the laptop refused this device")]
+pub struct DeviceRefused;
+
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_FRAME: usize = 4096;
@@ -225,6 +229,6 @@ async fn open<S: Io>(
     };
     match reply {
         HostReply::Ready => Ok(stream),
-        _ => bail!("the laptop refused this device"),
+        _ => bail!(DeviceRefused),
     }
 }

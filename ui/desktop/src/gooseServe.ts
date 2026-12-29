@@ -136,10 +136,7 @@ const appendErrorTail = (target: string[], lines: string[], maxLines = 100): voi
 const CERT_FINGERPRINT_PREFIX = 'GOOSED_CERT_FINGERPRINT=';
 const TLS_FINGERPRINT_TIMEOUT_MS = 5000;
 
-const fetchStatus = async (
-  statusUrl: string,
-  readinessFetch: ReadinessFetch
-): Promise<boolean> => {
+const fetchStatus = async (statusUrl: string, readinessFetch: ReadinessFetch): Promise<boolean> => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 1000);
 
@@ -286,8 +283,7 @@ const withStartupDiagnosticsPath = (
   return `${message} Startup diagnostics: ${startupDiagnosticsPath}`;
 };
 
-const buildGooseServeEnv = (
-  serverSecret: string,
+export const buildGooseEnv = (
   binaryPath: string,
   additionalEnv: Record<string, string | undefined>,
   loginShellPath?: string | null
@@ -317,8 +313,6 @@ const buildGooseServeEnv = (
       env[key] = value;
     }
   }
-
-  env.GOOSE_SERVER__SECRET_KEY = serverSecret;
 
   return env;
 };
@@ -392,7 +386,10 @@ export const startGooseServe = async ({
   }
 
   const spawnOptions = {
-    env: buildGooseServeEnv(secretKey, goosePath, additionalEnv, loginShellPath),
+    env: {
+      ...buildGooseEnv(goosePath, additionalEnv, loginShellPath),
+      GOOSE_SERVER__SECRET_KEY: secretKey,
+    },
     cwd: workingDir,
     windowsHide: true,
     shell: false as const,

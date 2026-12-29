@@ -3353,6 +3353,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "YAML-bestanden"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}” wil koppelen. Vergelijk het nummer in het venster dat net is geopend."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "Annuleren"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Kiezen…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Verbonden"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Verbinding"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Gekopieerd"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Code kopiëren"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Chat met goose op deze computer via de Gosling-app op je telefoon. Dit werkt zolang Goose open is en deze computer actief is."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Externe toegang toestaan"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "Deze code is verlopen."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Map voor telefoonchats"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose begint hier, maar de opdrachten kunnen ook bij andere mappen."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Zet externe toegang uit om dit te wijzigen."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "Nieuwe code"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "Er zijn nog geen telefoons gekoppeld."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Niet verbonden"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Telefoon koppelen"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Kan geen koppelcode ophalen: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Gekoppelde telefoons"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "Telefoons zien alleen chats die op telefoons zijn gestart, niet je chats hier."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "QR-code om te koppelen"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Koppelcode ophalen…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Relayadres"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Geeft versleutelde berichten door tussen deze computer en je telefoons. De relay kan ze niet lezen. Als je dit wijzigt, moet je je telefoons opnieuw koppelen."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Verwijderen"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "De verbinding wordt meteen verbroken en lopende taken stoppen. Om de telefoon weer te gebruiken, moet je hem opnieuw koppelen."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "{label} verwijderen"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "“{label}” verwijderen?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Scan dit met Gosling, of kopieer de code en plak die daar."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Deel de code niet. Hij werkt één keer en je moet de telefoon hier nog toestaan."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "Externe toegang is gestopt: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Uit. Geen enkele telefoon kan verbinden."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Kan de relay niet bereiken. Opnieuw proberen…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "Aan. Gekoppelde telefoons kunnen verbinden."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Starten…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Taken stoppen die vanaf telefoons zijn gestart…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, one {Nog # seconde} other {Nog # seconden}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Externe toegang"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "Een gekoppelde telefoon kan goose op deze computer opdrachten laten uitvoeren en bestanden laten wijzigen. In de modus Zelfstandig doet goose dit zonder te vragen."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Provider en model terugzetten"
   },
@@ -4279,6 +4396,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "Prompts"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Externe toegang"
   },
   "settingsView.title": {
     "defaultMessage": "Instellingen"

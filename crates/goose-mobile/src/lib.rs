@@ -22,7 +22,10 @@ pub enum GoslingError {
 
 impl From<anyhow::Error> for GoslingError {
     fn from(error: anyhow::Error) -> Self {
-        use goose_remote::RelayClosed;
+        use goose_remote::{DeviceRefused, RelayClosed};
+        if error.is::<DeviceRefused>() {
+            return Self::NotAccepted;
+        }
         match error
             .downcast_ref::<RelayClosed>()
             .map(|closed| closed.code)

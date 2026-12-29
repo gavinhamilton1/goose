@@ -23,7 +23,8 @@ pub use agent::Agent;
 pub use device::{Device, PairedHost};
 pub use host::{Host, HostConfig, RevocationHandler, StreamHandler};
 pub use identity::{Identity, IdentitySigner, Pin};
-pub use pairing::{PairingOffer, PairingRequest};
+pub use pairing::{PairingOffer, PairingRequest, TICKET_LIFETIME as PAIRING_LIFETIME};
+pub use session::DeviceRefused;
 pub use transport::{RelayClosed, RelayStream};
 pub use trust::{TrustStore, TrustedDevice};
 

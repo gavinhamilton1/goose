@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "Ficheiros YAML"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}” quer emparelhar. Compare o número na janela que acabou de abrir."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "Cancelar"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Escolher…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Conectado"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Conexão"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Copiado"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Copiar código"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Converse com o goose neste computador pelo app Gosling no seu telefone. Funciona enquanto o Goose estiver aberto e este computador estiver ativo."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Permitir acesso remoto"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "Este código expirou."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Pasta para conversas do telefone"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "O goose começa aqui, mas seus comandos também podem alcançar outras pastas."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Desative o acesso remoto para alterar estas opções."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "Novo código"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "Nenhum telefone emparelhado ainda."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Não conectado"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Emparelhar um telefone"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Não foi possível obter um código de emparelhamento: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Telefones emparelhados"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "Os telefones veem apenas as conversas iniciadas em telefones, não as suas conversas daqui."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "Código QR de emparelhamento"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Obtendo um código de emparelhamento…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Endereço do relay"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Transmite mensagens criptografadas entre este computador e seus telefones. Ele não consegue lê-las. Se mudar, você terá de emparelhar os telefones novamente."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Remover"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "Ele é desconectado imediatamente e suas tarefas em andamento param. Para usá-lo de novo, você terá de emparelhá-lo novamente."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "Remover {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "Remover “{label}”?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Escaneie com o Gosling, ou copie o código e cole-o lá."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Não compartilhe. Funciona só uma vez, e você ainda precisa permitir o telefone aqui."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "O acesso remoto parou: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Desativado. Nenhum telefone pode se conectar."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Não foi possível alcançar o relay. Tentando de novo…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "Ativado. Telefones emparelhados podem se conectar."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Iniciando…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Parando tarefas iniciadas em telefones…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, one {# segundo restante} other {# segundos restantes}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Acesso remoto"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "Um telefone emparelhado pode fazer o goose executar comandos e alterar arquivos neste computador. No modo Autônomo, o goose faz isso sem perguntar."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Repor fornecedor e modelo"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "Prompts"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Acesso remoto"
   },
   "settingsView.title": {
     "defaultMessage": "Definições"

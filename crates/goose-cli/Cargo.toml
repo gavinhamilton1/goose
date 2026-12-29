@@ -79,6 +79,7 @@ clap_complete_nushell = { version = "4", default-features = false }
 qrcode = { version = "0.15.0", optional = true }
 fs2 = { workspace = true, optional = true }
 oi-kit-agent = { version = "0.1.0-alpha.17", path = "../oi-kit-agent", default-features = false }
+goose-remote = { version = "1.65.0", path = "../goose-remote", optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 anstream = { version = "1", default-features = false, features = ["wincon"] }
@@ -116,6 +117,7 @@ default = [
     "platform-apps",
     "chat-recall",
     "acp-http",
+    "remote-access",
     "online-model-meta",
 ]
 legacy-charsets = ["goose/legacy-charsets"]
@@ -138,6 +140,7 @@ scheduler = ["goose/scheduler"]
 platform-apps = ["goose/platform-apps"]
 chat-recall = ["goose/chat-recall"]
 acp-http = ["goose/acp-http"]
+remote-access = ["acp-http", "dep:goose-remote", "dep:qrcode", "dep:fs2"]
 portable-default = [
     "legacy-charsets",
     "rustls-tls",

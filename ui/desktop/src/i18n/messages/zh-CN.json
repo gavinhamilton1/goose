@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "YAML 文件"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}”请求配对。请核对刚打开的窗口中的数字。"
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "取消"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "选择…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "已连接"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "连接"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "已复制"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "复制代码"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "在手机上的 Gosling 应用中与这台电脑上的 goose 聊天。需要 Goose 保持打开且电脑未休眠。"
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "允许远程访问"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "此代码已过期。"
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "手机聊天使用的文件夹"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose 从这里开始工作，但它的命令也能访问其他文件夹。"
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "关闭远程访问后才能更改这些设置。"
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "新代码"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "还没有已配对的手机。"
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "未连接"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "配对手机"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "无法获取配对代码：{message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "已配对的手机"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "手机只能看到在手机上开始的聊天，看不到你在这里的聊天。"
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "配对二维码"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "正在获取配对代码…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "中继地址"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "在这台电脑和你的手机之间传递加密消息。中继无法读取消息内容。更改后需要重新配对手机。"
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "移除"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "它会立即断开连接，正在运行的任务也会停止。要再次使用，必须重新配对。"
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "移除 {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "移除“{label}”？"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "用 Gosling 扫描，或复制代码并粘贴到其中。"
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "请勿分享。它只能使用一次，而且你仍需在这里允许该手机。"
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "远程访问已停止：{message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "已关闭。任何手机都无法连接。"
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "无法连接中继。正在重试…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "已开启。已配对的手机可以连接。"
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "正在启动…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "正在停止从手机启动的任务…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, other {剩余 # 秒}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "远程访问"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "已配对的手机可以让 goose 在这台电脑上运行命令和更改文件。在“自主”模式下，goose 会直接执行而不询问。"
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "重置提供商和模型"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "提示词"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "远程访问"
   },
   "settingsView.title": {
     "defaultMessage": "设置"

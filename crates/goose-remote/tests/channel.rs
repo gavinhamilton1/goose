@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use goose_remote::session::{self, HostAuth, PendingPairing};
-use goose_remote::{Identity, PairingOffer, TrustStore, TrustedDevice};
+use goose_remote::{DeviceRefused, Identity, PairingOffer, TrustStore, TrustedDevice};
 use tempfile::TempDir;
 use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -161,9 +161,11 @@ async fn removed_device_is_refused() {
     laptop.trust.remove(phone.pin()).unwrap();
     let (near, far) = duplex(4096);
     laptop.serve(far);
-    assert!(session::connect(near, &phone, laptop.identity.pin(), "p")
+    let refusal = session::connect(near, &phone, laptop.identity.pin(), "p")
         .await
-        .is_err());
+        .err()
+        .unwrap();
+    assert!(refusal.is::<DeviceRefused>());
 }
 
 #[tokio::test]

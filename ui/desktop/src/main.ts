@@ -29,7 +29,9 @@ import { execFileSync, spawn, execFile } from 'child_process';
 import { connectRemoteBackend } from './remoteBackends';
 import { installBackendCertificateVerifiers } from './backendCertificateVerifier';
 import { configureProxy } from './proxy';
-import { startGooseServe } from './gooseServe';
+import { buildGooseEnv, findGooseBinaryPath, startGooseServe } from './gooseServe';
+import { RemoteAccess } from './remoteAccess';
+import { isRemoteAccessOn, type RemoteAccessState } from './types/remoteAccess';
 import { getLoginShellPath } from './loginShellPath';
 import { GooseServeLeaseRegistry, type GooseServeLease } from './gooseServeLeaseRegistry';
 import { normalizeAcpHttpBaseUrl } from './acp/url';
@@ -47,6 +49,7 @@ import {
   getUpdateAvailable,
   registerUpdateIpcHandlers,
   setAutoDownloadDisabled,
+  setExtraTrayItems,
   setTrayRef,
   setupAutoUpdater,
   updateTrayMenu,
@@ -224,6 +227,10 @@ function getSettings(): Settings {
       externalGoosed: {
         ...defaultSettings.externalGoosed,
         ...(stored.externalGoosed ?? {}),
+      },
+      remoteAccess: {
+        ...defaultSettings.remoteAccess,
+        ...(stored.remoteAccess ?? {}),
       },
       keyboardShortcuts: {
         ...defaultSettings.keyboardShortcuts,
@@ -455,7 +462,8 @@ if (process.platform !== 'darwin') {
         const parsedUrl = new URL(protocolUrl);
         // If it's a bot/recipe URL, reuse an existing window or open a new one
         if (parsedUrl.hostname === 'bot' || parsedUrl.hostname === 'recipe') {
-          app.whenReady()
+          app
+            .whenReady()
             .then(() => handleRecipeDeepLink(protocolUrl, parsedUrl))
             .catch((error) => log.error('[Main] Failed to open recipe link:', errorMessage(error)));
           return; // Skip the rest of the handler
@@ -1994,6 +2002,103 @@ ipcMain.handle('get-acp-connection-info', (event) => {
   return windowId ? gooseServeLeases.getAcpConnectionInfo(windowId) : null;
 });
 
+let pairingWindow: BrowserWindow | null = null;
+
+const remoteAccess = new RemoteAccess({
+  config: {
+    relay: getSettings().remoteAccess.relay,
+    folder: getSettings().remoteAccess.folder || os.homedir(),
+  },
+  launch: async ({ relay, folder }) => {
+    const goosePath = findGooseBinaryPath({
+      isPackaged: app.isPackaged,
+      resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+    });
+    const loginShellPath = await getLoginShellPath(log);
+    return spawn(goosePath, ['remote', '--relay', relay, '--folder', folder], {
+      env: buildGooseEnv(
+        goosePath,
+        { GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined },
+        loginShellPath
+      ) as typeof process.env,
+      cwd: folder,
+      windowsHide: true,
+    });
+  },
+  // Asked here rather than in the page, which also shows what goose and its tools produce.
+  approve: async ({ label, number }, signal) => {
+    // Without a window, macOS would block the whole app and ignore the signal.
+    if (!pairingWindow || pairingWindow.isDestroyed()) {
+      return false;
+    }
+    app.focus({ steal: true });
+    pairingWindow.show();
+    const { response } = await dialog.showMessageBox(pairingWindow, {
+      type: 'warning',
+      title: 'Allow this phone?',
+      message: `“${label}” wants to control goose. Does it show ${number}?`,
+      detail:
+        'If the number matches, the phone will be able to chat with goose and have it run commands on this computer. If it doesn’t match, or you didn’t start this, don’t allow it.',
+      buttons: ['Don’t Allow', 'Allow'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    });
+    return response === 1;
+  },
+  onChange: (state) => {
+    updateRemoteAccessTray(state);
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.webContents.send('remote-access-changed', state);
+    }
+  },
+  logger: log,
+});
+
+function updateRemoteAccessTray({ status, phones }: RemoteAccessState): void {
+  if (!isRemoteAccessOn(status)) {
+    setExtraTrayItems([]);
+    return;
+  }
+  const connected = phones.filter((phone) => phone.connected).length;
+  setExtraTrayItems([
+    { label: `Remote Access On (${connected} Connected)`, enabled: false },
+    { label: 'Turn Off Remote Access', click: () => void setRemoteAccessEnabled(false) },
+    { type: 'separator' },
+  ]);
+}
+
+async function setRemoteAccessEnabled(enabled: boolean): Promise<void> {
+  updateSettings((s) => {
+    s.remoteAccess = { ...s.remoteAccess, enabled };
+  });
+  await (enabled ? remoteAccess.start() : remoteAccess.stop());
+}
+
+ipcMain.handle('remote-access-get', () => remoteAccess.state);
+
+ipcMain.handle('remote-access-configure', (_event, config: unknown) => {
+  const { relay, folder } = (config ?? {}) as Record<string, unknown>;
+  if (typeof relay !== 'string' || typeof folder !== 'string' || !path.isAbsolute(folder)) {
+    throw new Error('Invalid remote access settings');
+  }
+  remoteAccess.configure({ relay: relay.trim(), folder });
+  updateSettings((s) => {
+    s.remoteAccess = { ...s.remoteAccess, relay: relay.trim(), folder };
+  });
+});
+
+ipcMain.handle('remote-access-set-enabled', (_event, enabled: unknown) =>
+  setRemoteAccessEnabled(enabled === true)
+);
+ipcMain.handle('remote-access-pair', (event) => {
+  pairingWindow = BrowserWindow.fromWebContents(event.sender);
+  remoteAccess.pair();
+});
+ipcMain.handle('remote-access-cancel-pairing', () => remoteAccess.cancelPairing());
+ipcMain.handle('remote-access-revoke', (_event, id: unknown) => remoteAccess.revoke(String(id)));
+
 // Handle menu bar icon visibility
 ipcMain.handle('set-menu-bar-icon', async (_event, show: boolean) => {
   updateSettings((s) => {
@@ -2497,6 +2602,10 @@ async function appMain() {
     await createNewWindow(app, dirPath);
   } else {
     log.info('[Main] Skipping window creation in appMain - open-url already handled launch');
+  }
+
+  if (settings.remoteAccess.enabled) {
+    void remoteAccess.start();
   }
 
   // Setup auto-updater AFTER window is created and displayed (with delay to avoid blocking)
@@ -3100,6 +3209,9 @@ async function getAllowList(): Promise<string[] | null> {
 }
 
 app.on('will-quit', async () => {
+  // It also stops by itself once this process has gone.
+  void remoteAccess.stop();
+
   const gooseServeLeaseCount = gooseServeLeases.activeLeaseCount();
   if (gooseServeLeaseCount > 0) {
     log.info(`App quitting, cleaning up ${gooseServeLeaseCount} backend lease(s)`);

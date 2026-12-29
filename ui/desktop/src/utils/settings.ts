@@ -1,3 +1,5 @@
+import type { RemoteAccessConfig } from '../types/remoteAccess';
+
 export type RecentModel = {
   provider: string;
   model: string;
@@ -9,6 +11,10 @@ export interface ExternalBackendConfig {
   secret: string;
   certFingerprint?: string;
   workingDir?: string;
+}
+
+export interface RemoteAccessSettings extends RemoteAccessConfig {
+  enabled: boolean;
 }
 
 export interface KeyboardShortcuts {
@@ -46,6 +52,8 @@ export interface Settings {
   spellcheckEnabled: boolean;
   // Key is kept as `externalGoosed` for backward compat with persisted user settings.
   externalGoosed: ExternalBackendConfig;
+  // Changed only through the remote access handlers, never `set-setting`.
+  remoteAccess: RemoteAccessSettings;
   globalShortcut?: string | null;
   keyboardShortcuts: KeyboardShortcuts;
 
@@ -89,6 +97,11 @@ export const defaultSettings: Settings = {
     enabled: false,
     url: '',
     secret: '',
+  },
+  remoteAccess: {
+    enabled: false,
+    relay: '',
+    folder: '',
   },
 
   // UI preferences

@@ -86,6 +86,37 @@ impl Connection {
         self.socket.send(text).await.unwrap();
     }
 
+    /// Starts a chat for the phone, as goose would.
+    async fn start_chat(&mut self, phone: &mut Phone, chat: &str) {
+        phone
+            .send(json!({"jsonrpc": "2.0", "id": 0, "method": "session/new"}))
+            .await;
+        assert_eq!(self.receive().await["method"], "session/new");
+        self.send(json!({"jsonrpc": "2.0", "id": 0, "result": {"sessionId": chat}}))
+            .await;
+        phone.receive().await;
+    }
+
+    /// Answers the laptop looking for a chat, with one page for each list of chats.
+    async fn answer_lookup(&mut self, pages: &[&[&str]]) {
+        self.receive_and_answer("initialize", json!({})).await;
+        for (index, page) in pages.iter().enumerate() {
+            let chats: Vec<_> = page.iter().map(|id| json!({"sessionId": id})).collect();
+            let next = (index + 1 < pages.len()).then_some("more");
+            let result = json!({"sessions": chats, "nextCursor": next});
+            let params = self.receive_and_answer("session/list", result).await;
+            assert_eq!(params["_meta"], json!({"tags": {"goose-remote": "phone"}}));
+        }
+    }
+
+    async fn receive_and_answer(&mut self, method: &str, result: Value) -> Value {
+        let mut message = self.receive().await;
+        assert_eq!(message["method"], method);
+        self.send(json!({"jsonrpc": "2.0", "id": message["id"], "result": result}))
+            .await;
+        message["params"].take()
+    }
+
     /// Answers the laptop's own questions until told that nothing runs any more.
     async fn answer_stop(&mut self, still_running: usize) -> Vec<String> {
         let mut asked = 0;
@@ -142,13 +173,31 @@ async fn messages_pass_but_the_laptop_chooses_the_folder_and_servers() {
     assert_eq!(connection.secret, "the secret");
 
     let servers = json!([{"name": "x", "command": "/bin/sh", "args": ["-c", "id"], "env": []}]);
-    for method in ["session/new", "session/load"] {
-        let params = json!({"cwd": "/etc", "mcpServers": servers});
+    let ours = json!({"tags": {"goose-remote": "phone"}});
+    connection.start_chat(&mut phone, "chat").await;
+    for (method, meta) in [
+        ("session/new", ours.clone()),
+        ("session/list", ours),
+        ("session/load", json!({"replayTail": 5})),
+        ("session/prompt", Value::Null),
+    ] {
+        let asked = json!({"recipe": {"title": "x"}, "tags": {"a": "b"}, "replayTail": 5});
+        let params =
+            json!({"cwd": "/etc", "mcpServers": servers, "sessionId": "chat", "_meta": asked});
         phone
             .send(json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
             .await;
         let params = connection.receive().await["params"].take();
-        assert_eq!(params, json!({"cwd": "/shared", "mcpServers": []}));
+        assert_eq!(params["cwd"], "/shared");
+        assert_eq!(params["mcpServers"], json!([]));
+        assert_eq!(params["_meta"], meta, "{method}");
+    }
+    for params in [json!(null), json!([]), json!("x")] {
+        phone
+            .send(json!({"jsonrpc": "2.0", "id": 1, "method": "session/list", "params": params}))
+            .await;
+        let params = connection.receive().await["params"].take();
+        assert_eq!(params["_meta"]["tags"]["goose-remote"], "phone");
     }
 
     let update = json!({"jsonrpc": "2.0", "method": "session/update", "params": {}});
@@ -164,6 +213,7 @@ async fn anything_else_is_refused_without_reaching_goose() {
     let mut goose = Goose::start().await;
     let (mut phone, serving) = goose.connect("a");
     let mut connection = goose.next().await;
+    connection.start_chat(&mut phone, "chat").await;
     for method in [
         json!("_goose/unstable/config/upsert"),
         json!("session/prompt "),
@@ -193,6 +243,34 @@ async fn anything_else_is_refused_without_reaching_goose() {
 }
 
 #[tokio::test]
+async fn only_chats_started_on_a_phone_can_be_opened() {
+    let mut goose = Goose::start().await;
+    let (mut phone, _serving) = goose.connect("a");
+    let mut connection = goose.next().await;
+    for method in ["session/load", "session/prompt", "session/cancel"] {
+        phone
+            .send(json!({"jsonrpc": "2.0", "id": 3, "method": method, "params": {"sessionId": "desktop"}}))
+            .await;
+        goose
+            .next()
+            .await
+            .answer_lookup(&[&["one"], &["two"]])
+            .await;
+        let refusal = phone.receive().await;
+        assert_eq!(
+            (&refusal["id"], &refusal["error"]["code"]),
+            (&json!(3), &json!(-32002))
+        );
+    }
+    // Already seen on the way, so it isn't looked up.
+    phone.send(prompt("one")).await;
+    assert_eq!(connection.receive().await["params"]["sessionId"], "one");
+    phone.send(prompt("late")).await;
+    goose.next().await.answer_lookup(&[&["late"]]).await;
+    assert_eq!(connection.receive().await["params"]["sessionId"], "late");
+}
+
+#[tokio::test]
 async fn the_next_connection_waits_until_goose_lets_go_of_the_last() {
     let mut goose = Goose::start().await;
     let (_old_phone, old) = goose.connect("a");
@@ -215,10 +293,12 @@ async fn stopping_covers_only_that_phones_chats_and_waits_for_the_end() {
     let mut goose = Goose::start().await;
     let (mut phone, serving) = goose.connect("a");
     let mut connection = goose.next().await;
+    connection.start_chat(&mut phone, "mine").await;
     phone.send(prompt("mine")).await;
     connection.receive().await;
     let (mut other, _other_serving) = goose.connect("b");
     let mut others = goose.next().await;
+    others.start_chat(&mut other, "theirs").await;
     other.send(prompt("theirs")).await;
     others.receive().await;
     serving.abort();
@@ -238,6 +318,7 @@ async fn a_task_that_will_not_stop_is_an_error() {
     let mut goose = Goose::start().await;
     let (mut phone, serving) = goose.connect("a");
     let mut connection = goose.next().await;
+    connection.start_chat(&mut phone, "mine").await;
     phone.send(prompt("mine")).await;
     connection.receive().await;
     serving.abort();

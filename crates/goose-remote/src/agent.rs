@@ -22,6 +22,9 @@ use crate::trust::TrustedDevice;
 const HANG_UP_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const METHOD_NOT_FOUND: i32 = -32601;
+const NOT_FOUND: i32 = -32002;
+/// Marks the chats that devices started. They can't see or open any other.
+const TAG: (&str, &str) = ("goose-remote", "phone");
 
 /// Everything a device may ask of goose. Anything else could change this computer's
 /// settings, or start work that revoking the device wouldn't stop.
@@ -44,7 +47,7 @@ pub struct Agent {
     /// Held while a device is connected to goose, so its next connection starts only once
     /// goose has let go of the last one.
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// The devices that used each chat.
+    /// The chats known to be tagged, and the devices that used each since this started.
     chats: Mutex<HashMap<String, HashSet<String>>>,
 }
 
@@ -103,7 +106,7 @@ impl Agent {
     }
 
     pub async fn stop_all_tasks(&self) -> Result<()> {
-        self.stop(|_| true).await
+        self.stop(|devices| !devices.is_empty()).await
     }
 
     async fn stop(&self, wanted: impl Fn(&HashSet<String>) -> bool) -> Result<()> {
@@ -116,9 +119,7 @@ impl Agent {
             return Ok(());
         }
         timeout(STOP_TIMEOUT, async {
-            let mut goose = Caller::new(self.open().await?);
-            let hello = json!({"protocolVersion": 1, "clientCapabilities": {}});
-            goose.call("initialize", hello).await?;
+            let mut goose = self.call_goose().await?;
             for chat in chats {
                 goose.stop(&chat).await?;
             }
@@ -126,6 +127,57 @@ impl Agent {
         })
         .await
         .context("goose didn't stop in time")?
+    }
+
+    async fn call_goose(&self) -> Result<Caller> {
+        let mut goose = Caller::new(self.open().await?);
+        let hello = json!({"protocolVersion": 1, "clientCapabilities": {}});
+        goose.call("initialize", hello).await?;
+        Ok(goose)
+    }
+
+    /// Notes that a device uses a chat, unless the chat isn't one of theirs.
+    async fn enter(&self, chat: &str, pin: &str) -> bool {
+        if !self.knows(chat) {
+            let looked = timeout(STOP_TIMEOUT, self.look_for(chat)).await;
+            if let Ok(Err(error)) = looked {
+                tracing::warn!("could not look up a chat: {error:#}");
+            }
+        }
+        let mut chats = self.chats.lock().expect("chats lock poisoned");
+        let Some(devices) = chats.get_mut(chat) else {
+            return false;
+        };
+        devices.insert(pin.to_string());
+        true
+    }
+
+    fn knows(&self, chat: &str) -> bool {
+        let chats = self.chats.lock().expect("chats lock poisoned");
+        chats.contains_key(chat)
+    }
+
+    async fn look_for(&self, chat: &str) -> Result<()> {
+        let mut goose = self.call_goose().await?;
+        let mut cursor = Value::Null;
+        loop {
+            let params = json!({"cursor": cursor, "_meta": tagged()});
+            let mut page = goose.call("session/list", params).await?;
+            for session in page["sessions"].as_array().into_iter().flatten() {
+                self.learn(&session["sessionId"]);
+            }
+            cursor = page["nextCursor"].take();
+            if cursor.is_null() || self.knows(chat) {
+                return Ok(());
+            }
+        }
+    }
+
+    fn learn(&self, chat: &Value) {
+        if let Some(chat) = chat.as_str() {
+            let mut chats = self.chats.lock().expect("chats lock poisoned");
+            chats.entry(chat.to_string()).or_default();
+        }
     }
 
     async fn turn(&self, pin: &str) -> tokio::sync::OwnedMutexGuard<()> {
@@ -157,7 +209,7 @@ impl Agent {
             tokio::select! {
                 () = hang_up.cancelled() => Ok(()),
                 result = self.requests(reader, &mut to_goose, pin, refusals) => result,
-                result = replies(&mut from_goose, writer, refused) => result,
+                result = self.replies(&mut from_goose, writer, refused) => result,
             }
         };
         let closing = async {
@@ -181,7 +233,7 @@ impl Agent {
         let reader = std::pin::pin!(reader);
         let mut lines = BufReader::new(reader).lines();
         while let Some(line) = lines.next_line().await? {
-            match self.check(&line, pin)? {
+            match self.check(&line, pin).await? {
                 FromDevice::Pass(message) => {
                     to_goose.send(Message::text(message.to_string())).await?;
                 }
@@ -192,64 +244,92 @@ impl Agent {
         Ok(())
     }
 
-    fn check(&self, line: &str, pin: &str) -> Result<FromDevice> {
+    async fn check(&self, line: &str, pin: &str) -> Result<FromDevice> {
         let mut message: Value = serde_json::from_str(line)?;
         // A batch would need each of its messages checked, and Gosling doesn't send them.
         let fields = message.as_object_mut().context("not a single message")?;
         let Some(method) = fields.get("method") else {
             return Ok(FromDevice::Pass(message));
         };
-        if !method
-            .as_str()
-            .is_some_and(|method| ALLOWED.contains(&method))
-        {
-            let Some(id) = fields.get("id") else {
-                return Ok(FromDevice::Ignore);
-            };
-            let error = json!({"code": METHOD_NOT_FOUND, "message": "not allowed from a phone"});
-            return Ok(FromDevice::Refuse(
-                json!({"jsonrpc": "2.0", "id": id, "error": error}),
-            ));
+        let id = fields.get("id").cloned();
+        let method = method.as_str().unwrap_or_default().to_string();
+        if !ALLOWED.contains(&method.as_str()) {
+            return Ok(refuse(id, METHOD_NOT_FOUND, "not allowed from a phone"));
         }
-        if let Some(params) = fields.get_mut("params").and_then(Value::as_object_mut) {
-            if let Some(cwd) = params.get_mut("cwd") {
-                *cwd = json!(self.folder);
+        let params = fields.entry("params").or_insert(Value::Null);
+        if !params.is_object() {
+            *params = json!({});
+        }
+        let params = params.as_object_mut().context("not an object")?;
+        if let Some(cwd) = params.get_mut("cwd") {
+            *cwd = json!(self.folder);
+        }
+        // goose starts these as commands, without asking.
+        if let Some(servers) = params.get_mut("mcpServers") {
+            *servers = json!([]);
+        }
+        // A recipe in here could start commands too.
+        let asked = params.remove("_meta").unwrap_or_default();
+        match method.as_str() {
+            "session/new" | "session/list" => {
+                params.insert("_meta".into(), tagged());
             }
-            // goose starts these as commands, without asking.
-            if let Some(servers) = params.get_mut("mcpServers") {
-                *servers = json!([]);
+            "session/load" => {
+                let tail = json!({"replayTail": asked["replayTail"]});
+                params.insert("_meta".into(), tail);
             }
-            if let Some(chat) = params.get("sessionId").and_then(Value::as_str) {
-                let mut chats = self.chats.lock().expect("chats lock poisoned");
-                chats
-                    .entry(chat.to_string())
-                    .or_default()
-                    .insert(pin.to_string());
+            _ => {}
+        }
+        if let Some(chat) = params.get("sessionId") {
+            let chat = chat.as_str().context("not a chat ID")?;
+            if !self.enter(chat, pin).await {
+                return Ok(refuse(
+                    id,
+                    NOT_FOUND,
+                    "This chat wasn't started on a phone.",
+                ));
             }
         }
         Ok(FromDevice::Pass(message))
     }
+
+    async fn replies(
+        &self,
+        from_goose: &mut Source,
+        writer: impl AsyncWrite,
+        mut refused: tokio::sync::mpsc::UnboundedReceiver<Value>,
+    ) -> Result<()> {
+        let mut writer = std::pin::pin!(writer);
+        loop {
+            let line = tokio::select! {
+                Some(refusal) = refused.recv() => refusal.to_string(),
+                message = from_goose.next() => match message.context("goose hung up")?? {
+                    Message::Text(text) => {
+                        let message: Value = serde_json::from_str(&text)?;
+                        // Only the reply to `session/new` has this.
+                        self.learn(&message["result"]["sessionId"]);
+                        message.to_string()
+                    }
+                    Message::Close(_) => bail!("goose hung up"),
+                    _ => continue,
+                },
+            };
+            writer.write_all(format!("{line}\n").as_bytes()).await?;
+            writer.flush().await?;
+        }
+    }
 }
 
-async fn replies(
-    from_goose: &mut Source,
-    writer: impl AsyncWrite,
-    mut refused: tokio::sync::mpsc::UnboundedReceiver<Value>,
-) -> Result<()> {
-    let mut writer = std::pin::pin!(writer);
-    loop {
-        let line = tokio::select! {
-            Some(refusal) = refused.recv() => refusal.to_string(),
-            message = from_goose.next() => match message.context("goose hung up")?? {
-                // Line breaks are only ever layout in JSON.
-                Message::Text(text) => text.replace('\n', " "),
-                Message::Close(_) => bail!("goose hung up"),
-                _ => continue,
-            },
-        };
-        writer.write_all(format!("{line}\n").as_bytes()).await?;
-        writer.flush().await?;
-    }
+fn tagged() -> Value {
+    json!({"tags": {TAG.0: TAG.1}})
+}
+
+fn refuse(id: Option<Value>, code: i32, message: &str) -> FromDevice {
+    let Some(id) = id else {
+        return FromDevice::Ignore;
+    };
+    let error = json!({"code": code, "message": message});
+    FromDevice::Refuse(json!({"jsonrpc": "2.0", "id": id, "error": error}))
 }
 
 /// The laptop's own requests to goose.

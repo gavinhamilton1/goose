@@ -795,6 +795,13 @@ function openUpdateSettings() {
   }
 }
 
+let extraTrayItems: MenuItemConstructorOptions[] = [];
+
+export function setExtraTrayItems(items: MenuItemConstructorOptions[]) {
+  extraTrayItems = items;
+  updateTrayMenu(getUpdateAvailable());
+}
+
 // Export function to update tray menu
 export function updateTrayMenu(hasUpdate: boolean) {
   if (!trayRef) return;
@@ -808,6 +815,8 @@ export function updateTrayMenu(hasUpdate: boolean) {
       click: openUpdateSettings,
     });
   }
+
+  menuItems.push(...extraTrayItems);
 
   menuItems.push(
     {

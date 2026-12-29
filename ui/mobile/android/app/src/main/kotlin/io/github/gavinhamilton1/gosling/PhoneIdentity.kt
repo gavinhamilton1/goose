@@ -1,5 +1,6 @@
 package io.github.gavinhamilton1.gosling
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -14,6 +15,7 @@ import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.ProviderException
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
@@ -23,7 +25,7 @@ private const val STORE = "AndroidKeyStore"
 private const val ALIAS = "identity"
 
 /** This phone's identity. The private key is created in secure hardware and can't leave it. */
-class PhoneIdentity : PhoneKey {
+class PhoneIdentity(context: Context) : PhoneKey {
     private val key: PrivateKey
     private val point: ByteArray
 
@@ -31,9 +33,15 @@ class PhoneIdentity : PhoneKey {
         val store = KeyStore.getInstance(STORE).apply { load(null) }
         if (!store.containsAlias(ALIAS)) {
             try {
-                create(strongBox = true)
-            } catch (_: StrongBoxUnavailableException) {
-                create(strongBox = false)
+                try {
+                    create(strongBox = true)
+                } catch (_: StrongBoxUnavailableException) {
+                    create(strongBox = false)
+                }
+            } catch (error: ProviderException) {
+                // Without a screen lock, Android 14 can't make a key that needs the phone unlocked.
+                if (context.getSystemService(KeyguardManager::class.java).isDeviceSecure) throw error
+                throw GoslingException.Failed("Set a screen lock on this phone, then pair again.")
             }
         }
         key = store.getKey(ALIAS, null) as PrivateKey

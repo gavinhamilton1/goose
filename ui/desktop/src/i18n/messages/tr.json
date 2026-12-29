@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "YAML Dosyaları"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}” eşleşmek istiyor. Az önce açılan penceredeki sayıyı karşılaştırın."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "İptal"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Seç…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Bağlı"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Bağlantı"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Kopyalandı"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Kodu kopyala"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Telefonunuzdaki Gosling uygulamasından bu bilgisayardaki goose ile sohbet edin. Goose açıkken ve bu bilgisayar uyanıkken çalışır."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Uzaktan erişime izin ver"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "Bu kodun süresi doldu."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Telefon sohbetleri için klasör"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose burada başlar, ancak komutları diğer klasörlere de erişebilir."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Bunları değiştirmek için uzaktan erişimi kapatın."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "Yeni kod"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "Henüz eşleştirilmiş telefon yok."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Bağlı değil"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Telefon eşleştir"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Eşleştirme kodu alınamadı: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Eşleştirilmiş telefonlar"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "Telefonlar yalnızca telefonlarda başlatılan sohbetleri görür, buradaki sohbetlerinizi görmez."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "Eşleştirme QR kodu"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Eşleştirme kodu alınıyor…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Aktarıcı adresi"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Bu bilgisayar ile telefonlarınız arasında şifreli mesajları iletir. Bunları okuyamaz. Değiştirirseniz telefonlarınızı yeniden eşleştirmeniz gerekir."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Kaldır"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "Bağlantısı hemen kesilir ve çalışan görevleri durur. Yeniden kullanmak için tekrar eşleştirmeniz gerekir."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "{label} telefonunu kaldır"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "“{label}” kaldırılsın mı?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Bunu Gosling ile tarayın veya kodu kopyalayıp oraya yapıştırın."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Paylaşmayın. Yalnızca bir kez çalışır ve telefona burada ayrıca izin vermeniz gerekir."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "Uzaktan erişim durdu: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Kapalı. Hiçbir telefon bağlanamaz."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Aktarıcıya ulaşılamıyor. Yeniden deneniyor…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "Açık. Eşleştirilmiş telefonlar bağlanabilir."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Başlatılıyor…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Telefonlardan başlatılan görevler durduruluyor…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, one {# saniye kaldı} other {# saniye kaldı}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Uzaktan erişim"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "Eşleştirilmiş bir telefon, goose’un bu bilgisayarda komut çalıştırmasını ve dosyaları değiştirmesini sağlayabilir. Özerk modunda goose bunu sormadan yapar."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Sağlayıcıyı ve Modeli Sıfırla"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "İstemler"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Uzaktan erişim"
   },
   "settingsView.title": {
     "defaultMessage": "Ayarlar"

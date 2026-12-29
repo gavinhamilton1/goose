@@ -18,14 +18,15 @@ Open `Gosling.xcodeproj` and press Run. Xcode builds the Rust core first, throug
 cd services/remote-relay && npm install && npm run dev
 ```
 
-Build a goose that keeps tasks running (`cargo build -p goose-cli`). Share a folder, and enter the code it prints into the app:
+Build and open goose Desktop from this repository (`just run-ui`). In
+**Settings > Remote access**, enter the relay address `ws://127.0.0.1:8797`, choose
+a folder and turn it on. Choose **Pair a phone**, enter the code into the app, and
+allow the phone if both screens show the same number.
 
-```bash
-cargo run -p goose-remote --example bridge -- laptop --relay ws://127.0.0.1:8797 --state /tmp/laptop --folder . --goose target/debug/goose
-```
+goose asks before using tools only if its mode says so. In Autonomous mode, a phone
+can run commands without approval.
 
-goose asks before using tools only if its mode says so. For the bridge, set
-`GOOSE_MODE=approve`.
+To run without Desktop, see the [command line version](../../../crates/goose-remote/README.md).
 
 ## Run it on an iPhone
 

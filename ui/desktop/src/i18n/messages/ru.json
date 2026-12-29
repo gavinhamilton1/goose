@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "Файлы YAML"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "«{label}» запрашивает сопряжение. Сравните число в только что открывшемся окне."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "Отмена"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Выбрать…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Подключён"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Подключение"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Скопировано"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Копировать код"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Общайтесь с goose на этом компьютере из приложения Gosling на телефоне. Это работает, пока Goose открыт и компьютер не спит."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Разрешить удалённый доступ"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "Срок действия кода истёк."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Папка для чатов с телефона"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose начинает здесь, но его команды могут обращаться и к другим папкам."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Чтобы изменить это, выключите удалённый доступ."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "Новый код"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "Сопряжённых телефонов пока нет."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Не подключён"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Подключить телефон"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Не удалось получить код сопряжения: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Сопряжённые телефоны"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "Телефоны видят только чаты, начатые на телефонах, но не ваши чаты здесь."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "QR-код для сопряжения"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Получение кода сопряжения…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Адрес ретранслятора"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Передаёт зашифрованные сообщения между этим компьютером и вашими телефонами. Прочитать их он не может. После смены адреса телефоны нужно сопрячь заново."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Удалить"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "Он сразу отключается, а его текущие задачи останавливаются. Чтобы использовать его снова, потребуется новое сопряжение."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "Удалить {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "Удалить «{label}»?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Отсканируйте его в Gosling или скопируйте код и вставьте туда."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Никому его не передавайте. Он работает один раз, и телефон всё равно нужно разрешить здесь."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "Удалённый доступ остановлен: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Выключено. Телефоны не могут подключиться."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Ретранслятор недоступен. Повторная попытка…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "Включено. Сопряжённые телефоны могут подключаться."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Запуск…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Остановка задач, начатых с телефонов…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, one {Осталась # секунда} few {Осталось # секунды} many {Осталось # секунд} other {Осталось # секунды}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Удалённый доступ"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "Сопряжённый телефон может поручать goose выполнять команды и изменять файлы на этом компьютере. В режиме «Автономный» goose делает это без запроса."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Сбросить провайдера и модель"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "Промпты"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Удалённый доступ"
   },
   "settingsView.title": {
     "defaultMessage": "Настройки"

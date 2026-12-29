@@ -2,7 +2,7 @@
 
 <img src="ui/mobile/assets/gosling.svg" alt="Gosling logo" width="120">
 
-Status: proposal, 2026-12-28, based on `develop` at `250d77def`. Phase 0 prototypes of the relay, the laptop side and small iPhone and Android apps exist (section 8); the rest is not built.
+Status: proposal, 2026-12-28, based on `develop` at `250d77def`. Prototypes of the relay, the laptop side, a Remote access page in Desktop and small iPhone and Android apps exist (section 8); the rest is not built.
 
 **Goal:** Gosling, an iOS and Android app that controls goose running on your laptop or PC from anywhere, bridged by Cloudflare Workers, with security as the first constraint. It is planned as a **public release**, run as a hosted service.
 
@@ -49,11 +49,13 @@ By default goose cancels a run when the connection that prompted it drops.
 
 Still to do:
 - A limit on how long a run, or an approval, may go unattended.
-- Runs don't survive goose itself restarting. If the bridge is killed outright, its goose keeps running until stopped by hand.
+- Runs don't survive goose itself restarting.
 
-**Gosling uses this.** The bridge runs one `goose serve --keep-runs` for all phones and stops it on exit. A phone's new connection replaces its old one, once goose has let go of the chat. Both apps reopen the last chat on return. Revoking a phone ends its connection and stops every task in the chats it used; the bridge asks goose until that is confirmed, and shuts goose down if it isn't within about 10 seconds.
+**Gosling uses this.** Desktop runs one `goose remote` process for all phones. It holds both goose and the relay connection, so they always end together, including when Desktop quits or crashes. A phone's new connection replaces its old one, once goose has let go of the chat. Both apps reopen the last chat on return. Revoking a phone ends its connection and stops every task in the chats it used; the bridge asks goose until that is confirmed, and shuts goose down if it isn't within about 10 seconds.
 
-The bridge also lets through only the six ACP methods the apps use, and drops any MCP servers a phone supplies, because goose would start those as commands without asking.
+The bridge also lets through only the six ACP methods the apps use, and drops any MCP servers a phone supplies, because goose would start those as commands without asking. For the same reason it drops the extra settings a phone can attach to a new chat, such as a recipe.
+
+**Phone chats are separate for now.** The laptop marks chats started on a phone and refuses to open any other for a phone. Desktop doesn't list phone chats. Sharing chats needs sections 3.1 and 3.3.
 
 ### 3.3 Several clients on one session
 Streamed output and approval requests go only to the connection that sent the prompt. A failed approval request becomes a cancel.
@@ -94,6 +96,8 @@ These also improve the desktop alone, for example by letting a run survive a win
 
 ### 4.2 Laptop
 A new crate, `crates/goose-remote`, runs inside `goose serve` behind a `--remote` flag. It connects to the server in-process through the same kind of stream interface as `AcpStreamServer`, so the localhost port and shared secret are never exposed. Desktop gets a **Remote access** page with pairing, devices, permissions, activity and an off switch. It is **off by default**.
+
+**Status, 2026-12-29: a first version works.** It has pairing, the device list, removal and an off switch, also in the tray. Approval is a native dialog opened by Desktop's main process, so page content can't approve a phone. The crate runs in its own `goose remote` process rather than inside `goose serve --remote`. Its goose still listens on a random localhost port with a random secret. Not built: the OS login prompt, roles, activity, and a packaged Windows, Linux or macOS build that includes it.
 
 ### 4.3 Mobile
 Two native apps over one shared Rust core.
@@ -333,6 +337,7 @@ Learned while building:
 - The laptop, not the phone, sets the folder goose works in.
 - goose asks for approval only in a mode that requires it. The remote default must not be `Auto`.
 - Android scanning goes through Google Play services, which sees the single-use pairing code. Before launch, decide whether to accept that or scan inside the app, which also covers phones without Google services.
+- Android 14 can't create a key that needs an unlocked phone until a screen lock is set. The app says so. Android 16 can.
 - The pairing QR code is dense. Encoding the keys as bytes rather than hex text would shrink it.
 
 **Phase 1: goose foundation**

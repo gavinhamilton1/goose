@@ -3353,6 +3353,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "YAML Files"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}” wants to pair. Compare the number in the window that just opened."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "Cancel"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Choose…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Connected"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Connection"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Copied"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Copy code"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Chat with goose on this computer from the Gosling app on your phone. It works while Goose is open and this computer is awake."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Allow remote access"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "This code has expired."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Folder for phone chats"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose starts here, but its commands can reach other folders too."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Turn remote access off to change these."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "New code"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "No phones are paired yet."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Not connected"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Pair a phone"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Couldn’t get a pairing code: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Paired phones"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "Phones see only the chats started on phones, not your chats here."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "Pairing QR code"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Getting a pairing code…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Relay address"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Passes encrypted messages between this computer and your phones. It can’t read them. Changing it means pairing your phones again."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Remove"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "It is disconnected at once and its running tasks stop. To use it again, you have to pair it again."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "Remove {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "Remove “{label}”?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Scan this with Gosling, or copy the code and paste it there."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Don’t share it. It works once, and you still have to allow the phone here."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "Remote access stopped: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Off. No phone can connect."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Can’t reach the relay. Trying again…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "On. Paired phones can connect."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Starting…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Stopping tasks started from phones…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds,plural,one{# second left} other{# seconds left}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Remote access"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "A paired phone can have goose run commands and change files on this computer. In Autonomous mode, goose does this without asking."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Reset Provider and Model"
   },
@@ -4279,6 +4396,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "Prompts"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Remote access"
   },
   "settingsView.title": {
     "defaultMessage": "Settings"

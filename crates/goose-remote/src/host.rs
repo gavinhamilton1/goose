@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use futures::future::BoxFuture;
 use serde_json::json;
-use tokio::sync::{mpsc, oneshot, Semaphore};
+use tokio::sync::{mpsc, oneshot, watch, Semaphore};
 use tokio_rustls::server::TlsStream;
 use tokio_util::sync::CancellationToken;
 
@@ -51,6 +51,7 @@ pub struct Host {
     /// The latest connection of each device seen since starting, even if it has ended.
     live: Mutex<HashMap<String, CancellationToken>>,
     slots: Arc<Semaphore>,
+    online: watch::Sender<bool>,
     commands: mpsc::UnboundedSender<Command>,
     inbox: tokio::sync::Mutex<mpsc::UnboundedReceiver<Command>>,
 }
@@ -64,9 +65,15 @@ impl Host {
             pending: Mutex::new(None),
             live: Mutex::new(HashMap::new()),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            online: watch::Sender::new(false),
             commands,
             inbox: tokio::sync::Mutex::new(inbox),
         }))
+    }
+
+    /// Whether the relay can be reached.
+    pub fn online(&self) -> watch::Receiver<bool> {
+        self.online.subscribe()
     }
 
     /// Runs until dropped, reconnecting with jittered backoff.
@@ -88,6 +95,7 @@ impl Host {
             if let Err(error) = self.serve_control(inbox).await {
                 tracing::warn!("relay connection ended: {error:#}");
             }
+            self.online.send_replace(false);
             if started.elapsed() > MAX_BACKOFF {
                 backoff = Duration::from_secs(1);
             }
@@ -115,6 +123,11 @@ impl Host {
             .await
             .context("the relay did not accept the pairing offer")??;
         Ok(offer)
+    }
+
+    /// Withdraws the outstanding offer, if it hasn't been used.
+    pub fn cancel_pairing(&self) {
+        *self.pending.lock().expect("pairing lock poisoned") = None;
     }
 
     /// Forgets a device and ends its live connections here, whatever the relay does.
@@ -163,6 +176,7 @@ impl Host {
         let relay = &self.config.relay;
         let mut socket = dial(relay, &identity.host_id(), identity, Role::Control).await?;
         self.sync_devices(&mut socket).await?;
+        self.online.send_replace(true);
         let mut waiting = None;
         let mut ping = tokio::time::interval(PING_EVERY);
         loop {

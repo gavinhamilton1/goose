@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "Fail YAML"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}” mahu berpasangan. Bandingkan nombor dalam tetingkap yang baru dibuka."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "Batal"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Pilih…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Disambungkan"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Sambungan"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Disalin"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Salin kod"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Berbual dengan goose pada komputer ini daripada apl Gosling di telefon anda. Ini berfungsi selagi Goose dibuka dan komputer ini tidak tidur."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Benarkan akses jauh"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "Kod ini telah tamat tempoh."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Folder untuk sembang telefon"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose bermula di sini, tetapi arahannya juga boleh mencapai folder lain."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Matikan akses jauh untuk mengubah ini."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "Kod baharu"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "Belum ada telefon yang dipasangkan."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Tidak disambungkan"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Pasangkan telefon"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Tidak dapat memperoleh kod pasangan: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Telefon yang dipasangkan"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "Telefon hanya melihat sembang yang dimulakan pada telefon, bukan sembang anda di sini."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "Kod QR pasangan"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Mendapatkan kod pasangan…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Alamat relay"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Menghantar mesej yang disulitkan antara komputer ini dan telefon anda. Relay tidak boleh membacanya. Jika ditukar, anda perlu memasangkan telefon semula."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Alih keluar"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "Sambungannya diputuskan serta-merta dan tugasnya yang sedang berjalan dihentikan. Untuk menggunakannya lagi, anda perlu memasangkannya semula."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "Alih keluar {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "Alih keluar “{label}”?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Imbas ini dengan Gosling, atau salin kod dan tampalkannya di sana."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Jangan kongsi kod ini. Ia berfungsi sekali sahaja, dan anda masih perlu membenarkan telefon di sini."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "Akses jauh telah berhenti: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Mati. Tiada telefon boleh bersambung."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Tidak dapat mencapai relay. Mencuba lagi…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "Hidup. Telefon yang dipasangkan boleh bersambung."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Bermula…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Menghentikan tugas yang dimulakan daripada telefon…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, other {# saat lagi}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Akses jauh"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "Telefon yang dipasangkan boleh menyuruh goose menjalankan arahan dan mengubah fail pada komputer ini. Dalam mod Autonomi, goose melakukannya tanpa bertanya."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Tetapkan Semula Penyedia dan Model"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "Gesaan"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Akses jauh"
   },
   "settingsView.title": {
     "defaultMessage": "Tetapan"

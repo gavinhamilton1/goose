@@ -2,6 +2,7 @@ import Electron, { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AcpConnectionInfo } from './gooseServeLeaseRegistry';
 import { Recipe } from './recipe';
 import type { GooseApp } from './types/apps';
+import type { RemoteAccessConfig, RemoteAccessState } from './types/remoteAccess';
 import type { StartRecipePayload } from './types/recipeDeepLink';
 import type { Settings, SettingKey } from './utils/settings';
 import { defaultSettings } from './utils/settings';
@@ -181,6 +182,13 @@ type ElectronAPI = {
   getGitBranchInfo: (dir: string) => Promise<{ branch: string } | null>;
   listGitBranches: (dir: string) => Promise<string[]>;
   switchGitBranch: (dir: string, branch: string) => Promise<{ success: boolean; error?: string }>;
+  getRemoteAccess: () => Promise<RemoteAccessState>;
+  configureRemoteAccess: (config: RemoteAccessConfig) => Promise<void>;
+  setRemoteAccessEnabled: (enabled: boolean) => Promise<void>;
+  pairPhone: () => Promise<void>;
+  cancelPairing: () => Promise<void>;
+  revokePhone: (id: string) => Promise<void>;
+  onRemoteAccessChange: (callback: (state: RemoteAccessState) => void) => () => void;
 };
 
 type AppConfigAPI = {
@@ -342,6 +350,23 @@ const electronAPI: ElectronAPI = {
   listGitBranches: (dir: string) => ipcRenderer.invoke('list-git-branches', dir),
   switchGitBranch: (dir: string, branch: string) =>
     ipcRenderer.invoke('switch-git-branch', dir, branch),
+  getRemoteAccess: () => ipcRenderer.invoke('remote-access-get'),
+  configureRemoteAccess: (config: RemoteAccessConfig) =>
+    ipcRenderer.invoke('remote-access-configure', config),
+  setRemoteAccessEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke('remote-access-set-enabled', enabled),
+  pairPhone: () => ipcRenderer.invoke('remote-access-pair'),
+  cancelPairing: () => ipcRenderer.invoke('remote-access-cancel-pairing'),
+  revokePhone: (id: string) => ipcRenderer.invoke('remote-access-revoke', id),
+  onRemoteAccessChange: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: RemoteAccessState) => {
+      callback(state);
+    };
+    ipcRenderer.on('remote-access-changed', listener);
+    return () => {
+      ipcRenderer.off('remote-access-changed', listener);
+    };
+  },
 };
 
 function getAppLocale(): unknown {

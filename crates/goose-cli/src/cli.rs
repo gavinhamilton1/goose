@@ -50,7 +50,7 @@ use std::path::PathBuf;
 const GOOSE_SERVER_SECRET_KEY_ENV: &str = "GOOSE_SERVER__SECRET_KEY";
 
 #[cfg(feature = "acp-http")]
-fn generate_serve_secret_key() -> String {
+pub(crate) fn generate_serve_secret_key() -> String {
     use rand::distr::{Alphanumeric, SampleString};
 
     format!(
@@ -945,6 +945,19 @@ enum Command {
         roam: bool,
     },
 
+    #[cfg(feature = "remote-access")]
+    #[command(
+        about = "Share goose with paired phones; goose Desktop runs this",
+        hide = true
+    )]
+    Remote {
+        #[arg(long, help = "WebSocket address of the relay")]
+        relay: String,
+
+        #[arg(long, help = "Folder goose works in for phones")]
+        folder: PathBuf,
+    },
+
     /// Start or resume interactive chat sessions
     #[command(
         about = "Start or resume interactive chat sessions",
@@ -1339,6 +1352,8 @@ fn get_command_name(command: &Option<Command>) -> &'static str {
         Some(Command::Roam { .. }) => "roam",
         #[cfg(feature = "acp-http")]
         Some(Command::Serve { .. }) => "serve",
+        #[cfg(feature = "remote-access")]
+        Some(Command::Remote { .. }) => "remote",
         Some(Command::Session { .. }) => "session",
         Some(Command::Run { .. }) => "run",
         Some(Command::Gateway { .. }) => "gateway",
@@ -1708,6 +1723,21 @@ async fn start_roam_share(
 }
 
 #[cfg(feature = "acp-http")]
+pub(crate) fn additional_source_roots() -> Vec<SourceRoot> {
+    Config::global()
+        .get_param::<String>("ADDITIONAL_AGENT_SOURCE_ROOTS")
+        .ok()
+        .map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|path| {
+            let path = path.canonicalize().unwrap_or(path);
+            SourceRoot::read_only(path)
+        })
+        .collect()
+}
+
+#[cfg(feature = "acp-http")]
 async fn handle_serve_command(args: ServeCommandArgs) -> Result<()> {
     use axum::http::HeaderValue;
     use goose::acp::server::AcpBuiltinSelection;
@@ -1736,23 +1766,11 @@ async fn handle_serve_command(args: ServeCommandArgs) -> Result<()> {
 
     let builtins = AcpBuiltinSelection::from_requested(builtins);
 
-    let additional_source_roots = Config::global()
-        .get_param::<String>("ADDITIONAL_AGENT_SOURCE_ROOTS")
-        .ok()
-        .map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|path| {
-            let path = path.canonicalize().unwrap_or(path);
-            SourceRoot::read_only(path)
-        })
-        .collect();
-
     let server = Arc::new(AcpServer::new(AcpServerFactoryConfig {
         builtins,
         config_dir: Paths::config_dir(),
         goose_platform: platform.into(),
-        additional_source_roots,
+        additional_source_roots: additional_source_roots(),
         session_cwd: None,
         enable_scheduler,
         keep_runs,
@@ -2901,6 +2919,10 @@ pub async fn cli() -> anyhow::Result<()> {
                 roam,
             })
             .await
+        }
+        #[cfg(feature = "remote-access")]
+        Some(Command::Remote { relay, folder }) => {
+            crate::commands::remote::handle_remote_command(relay, folder).await
         }
         Some(Command::Session {
             command: Some(cmd), ..

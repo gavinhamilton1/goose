@@ -14,8 +14,9 @@ Needs Android 12 or later on a 64-bit ARM phone or emulator.
 
 Install NDK `27.0.12077973` from Android Studio's SDK Manager. Open this folder in
 Android Studio and press Run. Gradle builds the Rust core first, through
-`build-core.sh`. Start the relay and share a folder as described for the iPhone
-app, then let the emulator reach the relay:
+`build-core.sh`. Android 14 needs a screen lock before it can pair, so set a PIN in
+the emulator's settings. Start the relay and turn on remote access as described for
+the iPhone app, then let the emulator reach the relay:
 
 ```bash
 adb reverse tcp:8797 tcp:8797

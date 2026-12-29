@@ -4,6 +4,8 @@ pub mod gateway;
 pub mod info;
 pub mod plugin;
 pub mod recipe;
+#[cfg(feature = "remote-access")]
+pub mod remote;
 #[cfg(feature = "roaming")]
 pub mod roam;
 #[cfg(feature = "roaming")]

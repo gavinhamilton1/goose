@@ -17,11 +17,13 @@ import {
   Keyboard,
   HardDrive,
   KeyRound,
+  Smartphone,
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import ChatSettingsSection from './chat/ChatSettingsSection';
 import KeyboardShortcutsSection from './keyboard/KeyboardShortcutsSection';
 import AuthSettingsSection from './auth/AuthSettingsSection';
+import RemoteAccessSection from './remoteAccess/RemoteAccessSection';
 import LocalInferenceSection from './localInference/LocalInferenceSection';
 import { CONFIGURATION_ENABLED } from '../../updates';
 import { trackSettingsTabViewed } from '../../utils/analytics';
@@ -63,6 +65,10 @@ const i18n = defineMessages({
     id: 'settingsView.tabAuth',
     defaultMessage: 'Auth',
   },
+  tabRemoteAccess: {
+    id: 'settingsView.tabRemoteAccess',
+    defaultMessage: 'Remote access',
+  },
   tabApp: {
     id: 'settingsView.tabApp',
     defaultMessage: 'App',
@@ -101,6 +107,7 @@ export default function SettingsView({
     prompts: intl.formatMessage(i18n.tabPrompts),
     keyboard: intl.formatMessage(i18n.tabKeyboard),
     auth: intl.formatMessage(i18n.tabAuth),
+    'remote-access': intl.formatMessage(i18n.tabRemoteAccess),
     app: intl.formatMessage(i18n.tabApp),
   }[activeTab];
 
@@ -126,6 +133,7 @@ export default function SettingsView({
         prompts: 'prompts',
         keyboard: 'keyboard',
         auth: 'auth',
+        'remote-access': 'remote-access',
         'local-inference': 'local-inference',
       };
 
@@ -245,10 +253,14 @@ export default function SettingsView({
                 {intl.formatMessage(i18n.tabAuth)}
               </TabsTrigger>
               <TabsTrigger
-                value="app"
+                value="remote-access"
                 className={settingsTabClass}
-                data-testid="settings-app-tab"
+                data-testid="settings-remote-access-tab"
               >
+                <Smartphone className="h-5 w-5 text-text-secondary" />
+                {intl.formatMessage(i18n.tabRemoteAccess)}
+              </TabsTrigger>
+              <TabsTrigger value="app" className={settingsTabClass} data-testid="settings-app-tab">
                 <Monitor className="h-5 w-5 text-text-secondary" />
                 {intl.formatMessage(i18n.tabApp)}
               </TabsTrigger>
@@ -317,6 +329,13 @@ export default function SettingsView({
                 className="mt-0 focus-visible:outline-none focus-visible:ring-0"
               >
                 <AuthSettingsSection />
+              </TabsContent>
+
+              <TabsContent
+                value="remote-access"
+                className="mt-0 focus-visible:outline-none focus-visible:ring-0"
+              >
+                <RemoteAccessSection />
               </TabsContent>
 
               <TabsContent

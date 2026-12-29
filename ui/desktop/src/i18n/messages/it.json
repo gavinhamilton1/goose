@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "File YAML"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}” vuole associarsi. Confronta il numero nella finestra appena aperta."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "Annulla"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Scegli…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Connesso"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Connessione"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Copiato"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Copia codice"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Chatta con goose su questo computer dall’app Gosling sul telefono. Funziona finché Goose è aperto e questo computer è attivo."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Consenti accesso remoto"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "Questo codice è scaduto."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Cartella per le chat dal telefono"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose parte da qui, ma i suoi comandi possono raggiungere anche altre cartelle."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Disattiva l’accesso remoto per modificare queste impostazioni."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "Nuovo codice"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "Nessun telefono ancora associato."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Non connesso"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Associa un telefono"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Impossibile ottenere un codice di associazione: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Telefoni associati"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "I telefoni vedono solo le chat avviate sui telefoni, non quelle che hai qui."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "Codice QR di associazione"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Richiesta del codice di associazione…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Indirizzo del relay"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Trasmette messaggi cifrati tra questo computer e i tuoi telefoni. Non può leggerli. Se lo cambi, dovrai associare di nuovo i telefoni."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Rimuovi"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "Viene disconnesso subito e le sue attività in corso si fermano. Per usarlo ancora, dovrai associarlo di nuovo."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "Rimuovi {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "Rimuovere “{label}”?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Scansionalo con Gosling, oppure copia il codice e incollalo lì."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Non condividerlo. Funziona una sola volta e dovrai comunque consentire il telefono qui."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "L’accesso remoto si è interrotto: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Disattivato. Nessun telefono può connettersi."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Relay non raggiungibile. Nuovo tentativo…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "Attivo. I telefoni associati possono connettersi."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Avvio…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Arresto delle attività avviate dai telefoni…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, one {# secondo rimasto} other {# secondi rimasti}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Accesso remoto"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "Un telefono associato può far eseguire comandi e modificare file a goose su questo computer. In modalità Autonoma, goose lo fa senza chiedere."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Reimposta provider e modello"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "Prompt"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Accesso remoto"
   },
   "settingsView.title": {
     "defaultMessage": "Impostazioni"

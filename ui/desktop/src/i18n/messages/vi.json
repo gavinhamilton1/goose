@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "Tệp YAML"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}” muốn ghép nối. Hãy so sánh con số trong cửa sổ vừa mở."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "Hủy"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Chọn…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Đã kết nối"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Kết nối"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Đã sao chép"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Sao chép mã"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Trò chuyện với goose trên máy tính này từ ứng dụng Gosling trên điện thoại. Tính năng này hoạt động khi Goose đang mở và máy tính không ở chế độ ngủ."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Cho phép truy cập từ xa"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "Mã này đã hết hạn."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Thư mục cho cuộc trò chuyện từ điện thoại"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose bắt đầu ở đây, nhưng các lệnh của nó cũng có thể truy cập thư mục khác."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Tắt truy cập từ xa để thay đổi các mục này."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "Mã mới"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "Chưa có điện thoại nào được ghép nối."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Chưa kết nối"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Ghép nối điện thoại"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Không thể lấy mã ghép nối: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Điện thoại đã ghép nối"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "Điện thoại chỉ thấy các cuộc trò chuyện bắt đầu trên điện thoại, không thấy các cuộc trò chuyện của bạn ở đây."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "Mã QR ghép nối"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Đang lấy mã ghép nối…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Địa chỉ relay"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Chuyển tin nhắn được mã hóa giữa máy tính này và điện thoại của bạn. Relay không thể đọc chúng. Nếu thay đổi, bạn phải ghép nối lại điện thoại."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Xóa"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "Điện thoại bị ngắt kết nối ngay và các tác vụ đang chạy của nó sẽ dừng. Để dùng lại, bạn phải ghép nối lại."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "Xóa {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "Xóa “{label}”?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Quét mã này bằng Gosling, hoặc sao chép mã rồi dán vào đó."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Đừng chia sẻ mã. Mã chỉ dùng được một lần, và bạn vẫn phải cho phép điện thoại tại đây."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "Truy cập từ xa đã dừng: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Tắt. Không điện thoại nào có thể kết nối."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Không thể kết nối tới relay. Đang thử lại…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "Bật. Điện thoại đã ghép nối có thể kết nối."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Đang khởi động…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Đang dừng các tác vụ bắt đầu từ điện thoại…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, other {Còn # giây}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Truy cập từ xa"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "Điện thoại đã ghép nối có thể khiến goose chạy lệnh và thay đổi tệp trên máy tính này. Ở chế độ Tự động, goose làm việc này mà không hỏi."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Đặt lại nhà cung cấp và mô hình"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "Lời nhắc"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Truy cập từ xa"
   },
   "settingsView.title": {
     "defaultMessage": "Cài đặt"

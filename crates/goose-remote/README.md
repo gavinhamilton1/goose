@@ -14,12 +14,18 @@ phone --WebSocket--> relay (services/remote-relay) <--WebSocket-- laptop
 - `transport.rs`: carries that stream over the relay, with flow control.
 - `host.rs` / `device.rs`: the laptop and phone ends.
 - `agent.rs`: connects phones to one lasting goose, lets through only what the apps
-  need, and stops a revoked phone's tasks.
+  need, keeps phone chats separate, and stops a revoked phone's tasks.
 - `IdentitySigner`: implement this to keep the phone's key in hardware.
 
 Closing either direction closes the whole connection.
 
-## Try it
+goose Desktop uses this through **Settings > Remote access**. It runs `goose remote`,
+which hosts goose and the connection in one process, so ending it ends everything.
+Desktop controls it over stdin and stdout, and it stops if Desktop goes away.
+
+Phones see only chats started on phones, and Desktop doesn't list those.
+
+## Try it without Desktop
 
 ```bash
 cd services/remote-relay && npm install && npm run dev

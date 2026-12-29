@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "YAMLファイル"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "「{label}」がペアリングを求めています。開いたウィンドウの番号を照合してください。"
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "キャンセル"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "選択…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "接続中"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "接続"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "コピーしました"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "コードをコピー"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "スマートフォンの Gosling アプリから、このコンピューターの goose とチャットできます。Goose が開いていて、このコンピューターがスリープしていない間だけ使えます。"
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "リモートアクセスを許可"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "このコードは期限切れです。"
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "スマートフォンのチャット用フォルダー"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose はここから始めますが、コマンドはほかのフォルダーにもアクセスできます。"
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "変更するには、リモートアクセスをオフにしてください。"
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "新しいコード"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "ペアリング済みのスマートフォンはまだありません。"
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "未接続"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "スマートフォンをペアリング"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "ペアリングコードを取得できませんでした: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "ペアリング済みのスマートフォン"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "スマートフォンに表示されるのはスマートフォンで始めたチャットだけです。ここでのチャットは表示されません。"
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "ペアリング用 QR コード"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "ペアリングコードを取得しています…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "リレーのアドレス"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "このコンピューターとスマートフォンの間で暗号化されたメッセージを中継します。リレーは内容を読めません。変更すると、スマートフォンの再ペアリングが必要です。"
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "削除"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "すぐに切断され、実行中のタスクも停止します。再び使うには、もう一度ペアリングが必要です。"
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "{label} を削除"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "「{label}」を削除しますか？"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Gosling でスキャンするか、コードをコピーして貼り付けてください。"
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "共有しないでください。使えるのは一度だけで、さらにここでスマートフォンを許可する必要があります。"
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "リモートアクセスが停止しました: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "オフ。どのスマートフォンも接続できません。"
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "リレーに接続できません。再試行しています…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "オン。ペアリング済みのスマートフォンが接続できます。"
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "開始しています…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "スマートフォンから始めたタスクを停止しています…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, other {残り # 秒}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "リモートアクセス"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "ペアリングしたスマートフォンは、このコンピューターで goose にコマンドの実行やファイルの変更をさせることができます。自律モードでは、goose は確認せずに行います。"
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "プロバイダーとモデルをリセット"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "プロンプト"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "リモートアクセス"
   },
   "settingsView.title": {
     "defaultMessage": "設定"

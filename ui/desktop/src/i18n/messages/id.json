@@ -3248,6 +3248,123 @@
   "recipesView.yamlFiles": {
     "defaultMessage": "Berkas YAML"
   },
+  "remoteAccessSection.approving": {
+    "defaultMessage": "“{label}” ingin dipasangkan. Bandingkan nomor di jendela yang baru saja terbuka."
+  },
+  "remoteAccessSection.cancel": {
+    "defaultMessage": "Batal"
+  },
+  "remoteAccessSection.chooseFolder": {
+    "defaultMessage": "Pilih…"
+  },
+  "remoteAccessSection.connected": {
+    "defaultMessage": "Terhubung"
+  },
+  "remoteAccessSection.connection": {
+    "defaultMessage": "Koneksi"
+  },
+  "remoteAccessSection.copied": {
+    "defaultMessage": "Disalin"
+  },
+  "remoteAccessSection.copy": {
+    "defaultMessage": "Salin kode"
+  },
+  "remoteAccessSection.description": {
+    "defaultMessage": "Mengobrol dengan goose di komputer ini dari aplikasi Gosling di ponsel Anda. Ini berfungsi selama Goose terbuka dan komputer ini tidak tidur."
+  },
+  "remoteAccessSection.enable": {
+    "defaultMessage": "Izinkan akses jarak jauh"
+  },
+  "remoteAccessSection.expired": {
+    "defaultMessage": "Kode ini sudah kedaluwarsa."
+  },
+  "remoteAccessSection.folder": {
+    "defaultMessage": "Folder untuk obrolan ponsel"
+  },
+  "remoteAccessSection.folderHelp": {
+    "defaultMessage": "goose mulai di sini, tetapi perintahnya juga dapat menjangkau folder lain."
+  },
+  "remoteAccessSection.lockedHelp": {
+    "defaultMessage": "Matikan akses jarak jauh untuk mengubah ini."
+  },
+  "remoteAccessSection.newCode": {
+    "defaultMessage": "Kode baru"
+  },
+  "remoteAccessSection.noPhones": {
+    "defaultMessage": "Belum ada ponsel yang dipasangkan."
+  },
+  "remoteAccessSection.notConnected": {
+    "defaultMessage": "Tidak terhubung"
+  },
+  "remoteAccessSection.pair": {
+    "defaultMessage": "Pasangkan ponsel"
+  },
+  "remoteAccessSection.pairingFailed": {
+    "defaultMessage": "Tidak dapat memperoleh kode pemasangan: {message}"
+  },
+  "remoteAccessSection.phones": {
+    "defaultMessage": "Ponsel yang dipasangkan"
+  },
+  "remoteAccessSection.phonesDescription": {
+    "defaultMessage": "Ponsel hanya melihat obrolan yang dimulai di ponsel, bukan obrolan Anda di sini."
+  },
+  "remoteAccessSection.pictureLabel": {
+    "defaultMessage": "Kode QR pemasangan"
+  },
+  "remoteAccessSection.preparing": {
+    "defaultMessage": "Mengambil kode pemasangan…"
+  },
+  "remoteAccessSection.relay": {
+    "defaultMessage": "Alamat relay"
+  },
+  "remoteAccessSection.relayHelp": {
+    "defaultMessage": "Meneruskan pesan terenkripsi antara komputer ini dan ponsel Anda. Relay tidak dapat membacanya. Jika diubah, Anda harus memasangkan ponsel lagi."
+  },
+  "remoteAccessSection.remove": {
+    "defaultMessage": "Hapus"
+  },
+  "remoteAccessSection.removeMessage": {
+    "defaultMessage": "Ponsel langsung diputus dan tugasnya yang berjalan dihentikan. Untuk memakainya lagi, Anda harus memasangkannya lagi."
+  },
+  "remoteAccessSection.removePhone": {
+    "defaultMessage": "Hapus {label}"
+  },
+  "remoteAccessSection.removeTitle": {
+    "defaultMessage": "Hapus “{label}”?"
+  },
+  "remoteAccessSection.scan": {
+    "defaultMessage": "Pindai ini dengan Gosling, atau salin kodenya dan tempel di sana."
+  },
+  "remoteAccessSection.scanWarning": {
+    "defaultMessage": "Jangan bagikan. Kode ini hanya berfungsi sekali, dan Anda masih harus mengizinkan ponsel di sini."
+  },
+  "remoteAccessSection.statusFailed": {
+    "defaultMessage": "Akses jarak jauh berhenti: {message}"
+  },
+  "remoteAccessSection.statusOff": {
+    "defaultMessage": "Mati. Tidak ada ponsel yang dapat terhubung."
+  },
+  "remoteAccessSection.statusOffline": {
+    "defaultMessage": "Tidak dapat menjangkau relay. Mencoba lagi…"
+  },
+  "remoteAccessSection.statusOnline": {
+    "defaultMessage": "Aktif. Ponsel yang dipasangkan dapat terhubung."
+  },
+  "remoteAccessSection.statusStarting": {
+    "defaultMessage": "Memulai…"
+  },
+  "remoteAccessSection.statusStopping": {
+    "defaultMessage": "Menghentikan tugas yang dimulai dari ponsel…"
+  },
+  "remoteAccessSection.timeLeft": {
+    "defaultMessage": "{seconds, plural, other {# detik lagi}}"
+  },
+  "remoteAccessSection.title": {
+    "defaultMessage": "Akses jarak jauh"
+  },
+  "remoteAccessSection.warning": {
+    "defaultMessage": "Ponsel yang dipasangkan dapat menyuruh goose menjalankan perintah dan mengubah file di komputer ini. Dalam mode Otonom, goose melakukannya tanpa bertanya."
+  },
   "resetProviderSection.resetButton": {
     "defaultMessage": "Atur Ulang Penyedia dan Model"
   },
@@ -4084,6 +4201,9 @@
   },
   "settingsView.tabPrompts": {
     "defaultMessage": "Prompt"
+  },
+  "settingsView.tabRemoteAccess": {
+    "defaultMessage": "Akses jarak jauh"
   },
   "settingsView.title": {
     "defaultMessage": "Pengaturan"
