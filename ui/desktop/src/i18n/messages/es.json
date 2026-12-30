@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Conectado"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Conexión"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Copiado"
   },
@@ -3285,7 +3282,7 @@
     "defaultMessage": "goose empieza aquí, pero sus comandos también pueden llegar a otras carpetas."
   },
   "remoteAccessSection.lockedHelp": {
-    "defaultMessage": "Desactiva el acceso remoto para cambiar estos ajustes."
+    "defaultMessage": "Desactiva el acceso remoto para cambiar esto."
   },
   "remoteAccessSection.newCode": {
     "defaultMessage": "Código nuevo"
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Transmite mensajes cifrados entre este ordenador y tus teléfonos. No puede leerlos. Si la cambias, tendrás que volver a vincular tus teléfonos."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Introduce arriba una dirección del relé para activarlo."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Quitar"

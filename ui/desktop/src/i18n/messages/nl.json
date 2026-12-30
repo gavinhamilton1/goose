@@ -3365,9 +3365,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Verbonden"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Verbinding"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Gekopieerd"
   },
@@ -3424,6 +3421,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Geeft versleutelde berichten door tussen deze computer en je telefoons. De relay kan ze niet lezen. Als je dit wijzigt, moet je je telefoons opnieuw koppelen."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Voer hierboven een relayadres in om dit in te schakelen."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Verwijderen"

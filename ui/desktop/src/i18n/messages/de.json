@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Verbunden"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Verbindung"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Kopiert"
   },
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Leitet verschlüsselte Nachrichten zwischen diesem Computer und deinen Telefonen weiter. Lesen kann das Relay sie nicht. Nach einer Änderung musst du deine Telefone neu koppeln."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Gib oben eine Relay-Adresse ein, um dies zu aktivieren."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Entfernen"

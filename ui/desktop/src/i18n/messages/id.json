@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Terhubung"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Koneksi"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Disalin"
   },
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Meneruskan pesan terenkripsi antara komputer ini dan ponsel Anda. Relay tidak dapat membacanya. Jika diubah, Anda harus memasangkan ponsel lagi."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Masukkan alamat relay di atas untuk mengaktifkan ini."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Hapus"

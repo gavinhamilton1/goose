@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "연결됨"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "연결"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "복사됨"
   },
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "이 컴퓨터와 휴대폰 사이에서 암호화된 메시지를 전달합니다. 릴레이는 내용을 읽을 수 없습니다. 변경하면 휴대폰을 다시 페어링해야 합니다."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "켜려면 위에 릴레이 주소를 입력하세요."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "제거"

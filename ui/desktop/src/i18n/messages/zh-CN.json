@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "已连接"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "连接"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "已复制"
   },
@@ -3285,7 +3282,7 @@
     "defaultMessage": "goose 从这里开始工作，但它的命令也能访问其他文件夹。"
   },
   "remoteAccessSection.lockedHelp": {
-    "defaultMessage": "关闭远程访问后才能更改这些设置。"
+    "defaultMessage": "关闭远程访问后才能更改此项。"
   },
   "remoteAccessSection.newCode": {
     "defaultMessage": "新代码"
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "在这台电脑和你的手机之间传递加密消息。中继无法读取消息内容。更改后需要重新配对手机。"
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "请先在上方输入中继地址，然后才能开启。"
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "移除"

@@ -37,6 +37,10 @@ const i18n = defineMessages({
     id: 'remoteAccessSection.statusOff',
     defaultMessage: 'Off. No phone can connect.',
   },
+  relayNeeded: {
+    id: 'remoteAccessSection.relayNeeded',
+    defaultMessage: 'Enter a relay address above to turn this on.',
+  },
   statusStarting: {
     id: 'remoteAccessSection.statusStarting',
     defaultMessage: 'Starting…',
@@ -56,10 +60,6 @@ const i18n = defineMessages({
   statusFailed: {
     id: 'remoteAccessSection.statusFailed',
     defaultMessage: 'Remote access stopped: {message}',
-  },
-  connection: {
-    id: 'remoteAccessSection.connection',
-    defaultMessage: 'Connection',
   },
   relay: {
     id: 'remoteAccessSection.relay',
@@ -84,7 +84,7 @@ const i18n = defineMessages({
   },
   lockedHelp: {
     id: 'remoteAccessSection.lockedHelp',
-    defaultMessage: 'Turn remote access off to change these.',
+    defaultMessage: 'Turn remote access off to change this.',
   },
   phones: {
     id: 'remoteAccessSection.phones',
@@ -213,6 +213,7 @@ function RemoteAccessCards({ state }: { state: RemoteAccessState }) {
   const [problem, setProblem] = useState<string | null>(null);
   const isOn = isRemoteAccessOn(state.status);
   const isLocked = isOn || state.status === 'stopping';
+  const needsRelay = !isOn && !relay.trim();
 
   const attempt = async (action: () => Promise<void>) => {
     setProblem(null);
@@ -249,41 +250,6 @@ function RemoteAccessCards({ state }: { state: RemoteAccessState }) {
           <CardDescription>{intl.formatMessage(i18n.description)}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 px-4 pt-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 id="remote-access-switch" className="text-xs text-text-primary">
-                {intl.formatMessage(i18n.enable)}
-              </h3>
-              <p role="status" className="mt-[2px] max-w-md text-xs text-text-secondary">
-                {intl.formatMessage(statusMessages[state.status], { message: state.error })}
-              </p>
-            </div>
-            <Switch
-              aria-labelledby="remote-access-switch"
-              checked={isOn}
-              onCheckedChange={(checked) => void toggle(checked)}
-              disabled={state.status === 'stopping' || (!isOn && !relay.trim())}
-              variant="mono"
-            />
-          </div>
-          {problem && <Problem text={problem} />}
-
-          <div className="rounded-md border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950">
-            <p className="text-xs text-amber-800 dark:text-amber-200">
-              {intl.formatMessage(i18n.warning)}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      {isOn && <PhonesCard state={state} />}
-
-      <Card className="pb-2">
-        <CardHeader className="pb-0">
-          <CardTitle>{intl.formatMessage(i18n.connection)}</CardTitle>
-          {isLocked && <CardDescription>{intl.formatMessage(i18n.lockedHelp)}</CardDescription>}
-        </CardHeader>
-        <CardContent className="space-y-4 px-4 pt-4">
           <div className="space-y-2">
             <label htmlFor="remote-access-relay" className="text-xs text-text-primary">
               {intl.formatMessage(i18n.relay)}
@@ -301,23 +267,60 @@ function RemoteAccessCards({ state }: { state: RemoteAccessState }) {
               }}
               disabled={isLocked}
             />
-            <p className="text-xs text-text-secondary">{intl.formatMessage(i18n.relayHelp)}</p>
+            <p className="text-xs text-text-secondary">
+              {intl.formatMessage(i18n.relayHelp)} {isLocked && intl.formatMessage(i18n.lockedHelp)}
+            </p>
           </div>
 
-          <div className="space-y-2">
-            <h3 className="text-xs text-text-primary">{intl.formatMessage(i18n.folder)}</h3>
-            <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs">{state.folder}</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void chooseFolder()}
-                disabled={isLocked}
-              >
-                {intl.formatMessage(i18n.chooseFolder)}
-              </Button>
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 id="remote-access-switch" className="text-xs text-text-primary">
+                {intl.formatMessage(i18n.enable)}
+              </h3>
+              <p role="status" className="mt-[2px] max-w-md text-xs text-text-secondary">
+                {needsRelay && state.status === 'off'
+                  ? intl.formatMessage(i18n.relayNeeded)
+                  : intl.formatMessage(statusMessages[state.status], { message: state.error })}
+              </p>
             </div>
-            <p className="text-xs text-text-secondary">{intl.formatMessage(i18n.folderHelp)}</p>
+            <Switch
+              aria-labelledby="remote-access-switch"
+              checked={isOn}
+              onCheckedChange={(checked) => void toggle(checked)}
+              disabled={state.status === 'stopping' || needsRelay}
+              variant="mono"
+            />
+          </div>
+          {problem && <Problem text={problem} />}
+
+          <div className="rounded-md border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950">
+            <p className="text-xs text-amber-800 dark:text-amber-200">
+              {intl.formatMessage(i18n.warning)}
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      {isOn && <PhonesCard state={state} />}
+
+      <Card className="pb-2">
+        <CardHeader className="pb-0">
+          <CardTitle>{intl.formatMessage(i18n.folder)}</CardTitle>
+          <CardDescription>
+            {intl.formatMessage(i18n.folderHelp)} {isLocked && intl.formatMessage(i18n.lockedHelp)}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 px-4 pt-4">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate font-mono text-xs">{state.folder}</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void chooseFolder()}
+              disabled={isLocked}
+            >
+              {intl.formatMessage(i18n.chooseFolder)}
+            </Button>
           </div>
         </CardContent>
       </Card>

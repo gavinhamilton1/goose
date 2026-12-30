@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Bağlı"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Bağlantı"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Kopyalandı"
   },
@@ -3285,7 +3282,7 @@
     "defaultMessage": "goose burada başlar, ancak komutları diğer klasörlere de erişebilir."
   },
   "remoteAccessSection.lockedHelp": {
-    "defaultMessage": "Bunları değiştirmek için uzaktan erişimi kapatın."
+    "defaultMessage": "Bunu değiştirmek için uzaktan erişimi kapatın."
   },
   "remoteAccessSection.newCode": {
     "defaultMessage": "Yeni kod"
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Bu bilgisayar ile telefonlarınız arasında şifreli mesajları iletir. Bunları okuyamaz. Değiştirirseniz telefonlarınızı yeniden eşleştirmeniz gerekir."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Bunu açmak için yukarıya bir aktarıcı adresi girin."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Kaldır"

@@ -46,9 +46,11 @@ describe('RemoteAccessSection', () => {
   it('needs a relay before it can be turned on, and saves it first', async () => {
     await show({ ...off, relay: '' });
     expect(screen.getByRole('switch')).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Enter a relay address above');
     expect(screen.queryByText('Paired phones')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Relay address'), { target: { value: 'wss://new' } });
+    expect(screen.getByRole('status')).toHaveTextContent('Off. No phone can connect.');
     fireEvent.click(screen.getByRole('switch'));
     await waitFor(() => expect(electron.setRemoteAccessEnabled).toHaveBeenCalledWith(true));
     expect(electron.configureRemoteAccess).toHaveBeenCalledWith({

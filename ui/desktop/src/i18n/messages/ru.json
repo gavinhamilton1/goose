@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Подключён"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Подключение"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Скопировано"
   },
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Передаёт зашифрованные сообщения между этим компьютером и вашими телефонами. Прочитать их он не может. После смены адреса телефоны нужно сопрячь заново."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Чтобы включить, введите выше адрес ретранслятора."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Удалить"

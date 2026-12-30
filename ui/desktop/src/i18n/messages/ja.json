@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "接続中"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "接続"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "コピーしました"
   },
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "このコンピューターとスマートフォンの間で暗号化されたメッセージを中継します。リレーは内容を読めません。変更すると、スマートフォンの再ペアリングが必要です。"
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "オンにするには、上にリレーのアドレスを入力してください。"
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "削除"

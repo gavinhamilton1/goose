@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Conectado"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Conexão"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Copiado"
   },
@@ -3285,7 +3282,7 @@
     "defaultMessage": "O goose começa aqui, mas seus comandos também podem alcançar outras pastas."
   },
   "remoteAccessSection.lockedHelp": {
-    "defaultMessage": "Desative o acesso remoto para alterar estas opções."
+    "defaultMessage": "Desative o acesso remoto para alterar isto."
   },
   "remoteAccessSection.newCode": {
     "defaultMessage": "Novo código"
@@ -3306,7 +3303,7 @@
     "defaultMessage": "Telefones emparelhados"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Os telefones emparelhados mostram as mesmas conversas que esta aplicação. Podem ler e continuar todas elas."
+    "defaultMessage": "Os telefones emparelhados mostram as mesmas conversas que este app. Eles podem ler e continuar todas elas."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Código QR de emparelhamento"
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Transmite mensagens criptografadas entre este computador e seus telefones. Ele não consegue lê-las. Se mudar, você terá de emparelhar os telefones novamente."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Insira um endereço do relay acima para ativar."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Remover"

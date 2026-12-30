@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "कनेक्टेड"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "कनेक्शन"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "कॉपी हो गया"
   },
@@ -3285,7 +3282,7 @@
     "defaultMessage": "goose यहाँ से शुरू करता है, लेकिन इसके कमांड दूसरे फ़ोल्डरों तक भी पहुँच सकते हैं।"
   },
   "remoteAccessSection.lockedHelp": {
-    "defaultMessage": "इन्हें बदलने के लिए रिमोट एक्सेस बंद करें।"
+    "defaultMessage": "इसे बदलने के लिए रिमोट एक्सेस बंद करें।"
   },
   "remoteAccessSection.newCode": {
     "defaultMessage": "नया कोड"
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "इस कंप्यूटर और आपके फ़ोन के बीच एन्क्रिप्ट किए गए संदेश पहुँचाता है। रिले उन्हें पढ़ नहीं सकता। इसे बदलने पर आपको अपने फ़ोन फिर से पेयर करने होंगे।"
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "इसे चालू करने के लिए ऊपर रिले का पता डालें।"
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "हटाएँ"

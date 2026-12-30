@@ -3365,9 +3365,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Connected"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Connection"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Copied"
   },
@@ -3390,7 +3387,7 @@
     "defaultMessage": "goose starts here, but its commands can reach other folders too."
   },
   "remoteAccessSection.lockedHelp": {
-    "defaultMessage": "Turn remote access off to change these."
+    "defaultMessage": "Turn remote access off to change this."
   },
   "remoteAccessSection.newCode": {
     "defaultMessage": "New code"
@@ -3424,6 +3421,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Passes encrypted messages between this computer and your phones. It can’t read them. Changing it means pairing your phones again."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Enter a relay address above to turn this on."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Remove"

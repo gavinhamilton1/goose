@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "已連線"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "連線"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "已複製"
   },
@@ -3285,7 +3282,7 @@
     "defaultMessage": "goose 從這裡開始工作，但它的命令也能存取其他資料夾。"
   },
   "remoteAccessSection.lockedHelp": {
-    "defaultMessage": "關閉遠端存取後才能變更這些設定。"
+    "defaultMessage": "關閉遠端存取後才能變更此項。"
   },
   "remoteAccessSection.newCode": {
     "defaultMessage": "新代碼"
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "在這台電腦和你的手機之間傳遞加密訊息。中繼無法讀取訊息內容。變更後需要重新配對手機。"
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "請先在上方輸入中繼位址，才能開啟。"
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "移除"

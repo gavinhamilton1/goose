@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Đã kết nối"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Kết nối"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Đã sao chép"
   },
@@ -3285,7 +3282,7 @@
     "defaultMessage": "goose bắt đầu ở đây, nhưng các lệnh của nó cũng có thể truy cập thư mục khác."
   },
   "remoteAccessSection.lockedHelp": {
-    "defaultMessage": "Tắt truy cập từ xa để thay đổi các mục này."
+    "defaultMessage": "Tắt truy cập từ xa để thay đổi mục này."
   },
   "remoteAccessSection.newCode": {
     "defaultMessage": "Mã mới"
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Chuyển tin nhắn được mã hóa giữa máy tính này và điện thoại của bạn. Relay không thể đọc chúng. Nếu thay đổi, bạn phải ghép nối lại điện thoại."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Nhập địa chỉ relay ở trên để bật."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Xóa"

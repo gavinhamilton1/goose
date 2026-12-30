@@ -3260,9 +3260,6 @@
   "remoteAccessSection.connected": {
     "defaultMessage": "Disambungkan"
   },
-  "remoteAccessSection.connection": {
-    "defaultMessage": "Sambungan"
-  },
   "remoteAccessSection.copied": {
     "defaultMessage": "Disalin"
   },
@@ -3319,6 +3316,9 @@
   },
   "remoteAccessSection.relayHelp": {
     "defaultMessage": "Menghantar mesej yang disulitkan antara komputer ini dan telefon anda. Relay tidak boleh membacanya. Jika ditukar, anda perlu memasangkan telefon semula."
+  },
+  "remoteAccessSection.relayNeeded": {
+    "defaultMessage": "Masukkan alamat relay di atas untuk menghidupkan ini."
   },
   "remoteAccessSection.remove": {
     "defaultMessage": "Alih keluar"
