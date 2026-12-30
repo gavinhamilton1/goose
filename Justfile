@@ -134,6 +134,14 @@ package-ui:
     codesign --force --deep --sign - --entitlements ui/desktop/entitlements.plist ui/desktop/out/Goose-darwin-arm64/Goose.app
     @echo "Done! Launch with: open ui/desktop/out/Goose-darwin-arm64/Goose.app"
 
+# goose-test keeps its own settings and chats in ~/Library/Application Support/goose-test.
+# Package a separate "goose-test" app that runs beside an installed Goose (macOS)
+package-test-ui:
+    @just release-binary
+    cd ui/desktop && pnpm install && GOOSE_TEST_APP=1 pnpm run package
+    codesign --force --deep --sign - --entitlements ui/desktop/entitlements.plist ui/desktop/out/goose-test-darwin-arm64/goose-test.app
+    @echo "Done! Launch with: open ui/desktop/out/goose-test-darwin-arm64/goose-test.app"
+
 # Run UI with latest (Windows version)
 run-ui-windows:
     @just release-windows

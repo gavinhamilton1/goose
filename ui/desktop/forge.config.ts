@@ -1,6 +1,7 @@
 const { FusesPlugin } = require('@electron-forge/plugin-fuses');
 const { FuseV1Options, FuseVersion } = require('@electron/fuses');
 const { resolve } = require('path');
+const { makeTestApp } = require('./scripts/test-app');
 
 const isLinuxVulkanBuild = process.env.GOOSE_DESKTOP_LINUX_VARIANT === 'vulkan';
 
@@ -214,3 +215,7 @@ module.exports = {
     }),
   ],
 };
+
+if (process.env.GOOSE_TEST_APP) {
+  makeTestApp(module.exports);
+}
