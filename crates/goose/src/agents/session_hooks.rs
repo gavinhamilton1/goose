@@ -37,23 +37,30 @@ impl StateMachineServices {
     /// Emit a lifecycle hook event with no extra context. Useful for events
     /// that have no matcher (e.g. `SessionStart`, `SessionEnd`).
     pub async fn emit_hook(&self, event: HookEvent, session_id: &str) {
-        if !self.hook_manager.has_hooks(event) {
+        let session = match self.session_manager.get_session(session_id, false).await {
+            Ok(session) => session,
+            Err(error) => {
+                tracing::warn!(session_id, %error, "Could not find a session to run its hooks");
+                return;
+            }
+        };
+        let hooks = self.hooks_in(&session.working_dir);
+        if !hooks.has_hooks(event) {
             return;
         }
-        self.hook_manager
-            .emit(event, HookContext::new(event, session_id))
-            .await;
+        hooks.emit(event, HookContext::new(event, session_id)).await;
     }
 
     /// Fires `SessionStart` for a client opening the session and returns the hooks'
     /// banners, which the client shows before the first prompt.
     pub async fn emit_session_start(&self, session_id: &str) -> Result<Vec<String>> {
         let event = HookEvent::SessionStart;
-        if !self.hook_manager.has_hooks(event) {
+        let session = self.session_manager.get_session(session_id, false).await?;
+        let hooks = self.hooks_in(&session.working_dir);
+        if !hooks.has_hooks(event) {
             return Ok(Vec::new());
         }
-        let banners = self
-            .hook_manager
+        let banners = hooks
             .emit_collecting_banners(event, HookContext::new(event, session_id))
             .await;
         self.session_manager
@@ -63,8 +70,10 @@ impl StateMachineServices {
     }
 
     pub(crate) async fn emit_hooks_for_saved_prompt(&self, session_id: &str) -> Result<()> {
-        if !self.hook_manager.has_hooks(HookEvent::SessionStart)
-            && !self.hook_manager.has_hooks(HookEvent::UserPromptSubmit)
+        let session = self.session_manager.get_session(session_id, false).await?;
+        let hooks = self.hooks_in(&session.working_dir);
+        if !hooks.has_hooks(HookEvent::SessionStart)
+            && !hooks.has_hooks(HookEvent::UserPromptSubmit)
         {
             return Ok(());
         }
@@ -83,7 +92,7 @@ impl StateMachineServices {
             is_session_start_message(message)
                 || (is_user_prompt(message) && message.is_user_visible())
         }) {
-            self.hook_manager
+            hooks
                 .emit(
                     HookEvent::SessionStart,
                     HookContext::new(HookEvent::SessionStart, session_id)
@@ -100,7 +109,7 @@ impl StateMachineServices {
         if prompt.is_empty() {
             return;
         }
-        self.hook_manager
+        self.hooks_in(&session.working_dir)
             .emit(
                 HookEvent::UserPromptSubmit,
                 HookContext::new(HookEvent::UserPromptSubmit, &session.id)

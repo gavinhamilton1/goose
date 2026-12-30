@@ -4316,6 +4316,7 @@ version = "1.65.0"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
+ "chrono",
  "goose-remote",
  "serde",
  "serde_json",

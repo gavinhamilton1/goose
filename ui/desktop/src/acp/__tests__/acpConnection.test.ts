@@ -71,6 +71,7 @@ describe('ACP connection ownership', () => {
       readable: {},
       writable: {},
     }));
+    vi.stubGlobal('appConfig', { get: vi.fn(() => '/project') });
     window.electron.getAcpConnectionInfo = vi.fn().mockResolvedValue({
       acpUrl: 'ws://localhost/acp',
       isManagedBackend: true,

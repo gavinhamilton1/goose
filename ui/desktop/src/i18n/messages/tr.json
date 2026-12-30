@@ -3306,7 +3306,7 @@
     "defaultMessage": "Eşleştirilmiş telefonlar"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Telefonlar yalnızca telefonlarda başlatılan sohbetleri görür, buradaki sohbetlerinizi görmez."
+    "defaultMessage": "Eşleştirilen telefonlar bu uygulamadaki sohbetlerin aynısını gösterir. Hepsini okuyabilir ve sürdürebilirler."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Eşleştirme QR kodu"

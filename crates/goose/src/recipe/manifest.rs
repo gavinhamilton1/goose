@@ -23,8 +23,8 @@ pub fn short_id_from_path(path: &str) -> String {
     format!("{:016x}", h)
 }
 
-pub fn list_recipe_file_manifests() -> Result<Vec<RecipeFileManifest>> {
-    let recipes_with_path = list_local_recipes()?;
+pub fn list_recipe_file_manifests(project: &Path) -> Result<Vec<RecipeFileManifest>> {
+    let recipes_with_path = list_local_recipes(project)?;
     let mut manifests = Vec::new();
 
     for (file_path, mut recipe) in recipes_with_path {
@@ -52,7 +52,7 @@ pub fn list_recipe_file_manifests() -> Result<Vec<RecipeFileManifest>> {
 }
 
 pub fn get_recipe_file_path_by_id(id: &str) -> Result<PathBuf> {
-    list_recipe_file_manifests()?
+    list_recipe_file_manifests(&std::env::current_dir()?)?
         .into_iter()
         .find(|manifest| manifest.id == id)
         .map(|manifest| manifest.file_path)

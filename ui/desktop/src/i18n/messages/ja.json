@@ -3306,7 +3306,7 @@
     "defaultMessage": "ペアリング済みのスマートフォン"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "スマートフォンに表示されるのはスマートフォンで始めたチャットだけです。ここでのチャットは表示されません。"
+    "defaultMessage": "ペアリングしたスマートフォンには、このアプリと同じチャットが表示されます。すべてのチャットを読み、続けることができます。"
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "ペアリング用 QR コード"

@@ -97,16 +97,20 @@ impl Connection {
         phone.receive().await;
     }
 
-    /// Answers the laptop looking for a chat, with one page for each list of chats.
-    async fn answer_lookup(&mut self, pages: &[&[&str]]) {
+    /// Answers the laptop looking up a chat. A null type means there is no such chat.
+    async fn answer_lookup(&mut self, chat: &str, kind: Value) {
         self.receive_and_answer("initialize", json!({})).await;
-        for (index, page) in pages.iter().enumerate() {
-            let chats: Vec<_> = page.iter().map(|id| json!({"sessionId": id})).collect();
-            let next = (index + 1 < pages.len()).then_some("more");
-            let result = json!({"sessions": chats, "nextCursor": next});
-            let params = self.receive_and_answer("session/list", result).await;
-            assert_eq!(params["_meta"], json!({"tags": {"goose-remote": "phone"}}));
+        let message = self.receive().await;
+        assert_eq!(message["method"], "_goose/unstable/session/info");
+        assert_eq!(message["params"]["sessionId"], chat);
+        let session = json!({"cwd": "/its/own", "_meta": {"sessionType": kind}});
+        let mut reply = json!({"jsonrpc": "2.0", "id": message["id"]});
+        if kind.is_null() {
+            reply["error"] = json!({"code": -32002, "message": "not found"});
+        } else {
+            reply["result"] = json!({"session": session});
         }
+        self.send(reply).await;
     }
 
     async fn receive_and_answer(&mut self, method: &str, result: Value) -> Value {
@@ -161,6 +165,10 @@ impl Phone {
     }
 }
 
+fn question(id: &str, chat: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {"sessionId": chat}})
+}
+
 fn prompt(chat: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "method": "session/prompt", "params": {"sessionId": chat}})
 }
@@ -173,22 +181,35 @@ async fn messages_pass_but_the_laptop_chooses_the_folder_and_servers() {
     assert_eq!(connection.secret, "the secret");
 
     let servers = json!([{"name": "x", "command": "/bin/sh", "args": ["-c", "id"], "env": []}]);
-    let ours = json!({"tags": {"goose-remote": "phone"}});
     connection.start_chat(&mut phone, "chat").await;
-    for (method, meta) in [
-        ("session/new", ours.clone()),
-        ("session/list", ours),
-        ("session/load", json!({"replayTail": 5})),
-        ("session/prompt", Value::Null),
+    let listed = json!({"types": ["user", "scheduled"]});
+    for (method, folder, meta) in [
+        (
+            "session/new",
+            json!("/shared"),
+            json!({"client": "gosling"}),
+        ),
+        ("session/list", Value::Null, listed.clone()),
+        ("session/load", json!("/its/own"), json!({"replayTail": 5})),
+        ("session/prompt", json!("/etc"), Value::Null),
     ] {
         let asked = json!({"recipe": {"title": "x"}, "tags": {"a": "b"}, "replayTail": 5});
-        let params =
-            json!({"cwd": "/etc", "mcpServers": servers, "sessionId": "chat", "_meta": asked});
+        let mut params = json!({"cwd": "/etc", "mcpServers": servers, "_meta": asked});
+        if matches!(method, "session/load" | "session/prompt") {
+            params["sessionId"] = json!("chat");
+        }
         phone
             .send(json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
             .await;
+        if method == "session/load" {
+            goose
+                .next()
+                .await
+                .answer_lookup("chat", json!("user"))
+                .await;
+        }
         let params = connection.receive().await["params"].take();
-        assert_eq!(params["cwd"], "/shared");
+        assert_eq!(params["cwd"], folder, "{method}");
         assert_eq!(params["mcpServers"], json!([]));
         assert_eq!(params["_meta"], meta, "{method}");
     }
@@ -197,15 +218,32 @@ async fn messages_pass_but_the_laptop_chooses_the_folder_and_servers() {
             .send(json!({"jsonrpc": "2.0", "id": 1, "method": "session/list", "params": params}))
             .await;
         let params = connection.receive().await["params"].take();
-        assert_eq!(params["_meta"]["tags"]["goose-remote"], "phone");
+        assert_eq!(params["_meta"], listed);
     }
+    let claims = json!({"clientCapabilities": {"fs": {"readTextFile": true}, "terminal": true}});
+    phone
+        .send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": claims}))
+        .await;
+    let params = connection.receive().await["params"].take();
+    let ours = json!({"customNotifications": true, "sessionListChanges": true});
+    assert_eq!(
+        params["clientCapabilities"],
+        json!({"_meta": {"goose": ours}})
+    );
 
     let update = json!({"jsonrpc": "2.0", "method": "session/update", "params": {}});
     connection.send(update.clone()).await;
     assert_eq!(phone.receive().await, update);
     let answer = json!({"jsonrpc": "2.0", "id": "ask", "result": {}});
+    // Nobody asked this one.
+    phone.send(answer.clone()).await;
+    connection.send(question("ask", "chat")).await;
+    phone.receive().await;
     phone.send(answer.clone()).await;
     assert_eq!(connection.receive().await, answer);
+    phone.send(answer).await;
+    phone.send(prompt("chat")).await;
+    assert_eq!(connection.receive().await["method"], "session/prompt");
 }
 
 #[tokio::test]
@@ -243,31 +281,69 @@ async fn anything_else_is_refused_without_reaching_goose() {
 }
 
 #[tokio::test]
-async fn only_chats_started_on_a_phone_can_be_opened() {
+async fn chats_from_the_computer_can_be_opened_but_not_gooses_own() {
     let mut goose = Goose::start().await;
     let (mut phone, _serving) = goose.connect("a");
     let mut connection = goose.next().await;
-    for method in ["session/load", "session/prompt", "session/cancel"] {
-        phone
-            .send(json!({"jsonrpc": "2.0", "id": 3, "method": method, "params": {"sessionId": "desktop"}}))
-            .await;
-        goose
-            .next()
-            .await
-            .answer_lookup(&[&["one"], &["two"]])
-            .await;
-        let refusal = phone.receive().await;
-        assert_eq!(
-            (&refusal["id"], &refusal["error"]["code"]),
-            (&json!(3), &json!(-32002))
-        );
+    for kind in [
+        Value::Null,
+        json!("sub_agent"),
+        json!("hidden"),
+        json!("acp"),
+    ] {
+        for method in ["session/load", "session/prompt", "session/cancel"] {
+            let params = json!({"sessionId": "secret"});
+            phone
+                .send(json!({"jsonrpc": "2.0", "id": 3, "method": method, "params": params}))
+                .await;
+            goose
+                .next()
+                .await
+                .answer_lookup("secret", kind.clone())
+                .await;
+            let refusal = phone.receive().await;
+            assert_eq!(
+                (&refusal["id"], &refusal["error"]["code"]),
+                (&json!(3), &json!(-32002))
+            );
+        }
     }
-    // Already seen on the way, so it isn't looked up.
-    phone.send(prompt("one")).await;
-    assert_eq!(connection.receive().await["params"]["sessionId"], "one");
-    phone.send(prompt("late")).await;
-    goose.next().await.answer_lookup(&[&["late"]]).await;
-    assert_eq!(connection.receive().await["params"]["sessionId"], "late");
+    for kind in ["user", "scheduled"] {
+        phone.send(prompt(kind)).await;
+        goose.next().await.answer_lookup(kind, json!(kind)).await;
+        assert_eq!(connection.receive().await["params"]["sessionId"], kind);
+        // Known now, so it isn't looked up.
+        phone.send(prompt(kind)).await;
+        assert_eq!(connection.receive().await["params"]["sessionId"], kind);
+    }
+}
+
+#[tokio::test]
+async fn stopping_leaves_chats_the_phone_only_looked_at() {
+    let mut goose = Goose::start().await;
+    let (mut phone, serving) = goose.connect("a");
+    let mut connection = goose.next().await;
+    for chat in ["looked", "answered"] {
+        let params = json!({"sessionId": chat});
+        phone
+            .send(json!({"jsonrpc": "2.0", "id": 3, "method": "session/load", "params": params}))
+            .await;
+        goose.next().await.answer_lookup(chat, json!("user")).await;
+        connection.receive().await;
+        connection.send(question(chat, chat)).await;
+        phone.receive().await;
+    }
+    phone
+        .send(json!({"jsonrpc": "2.0", "id": "answered", "result": {}}))
+        .await;
+    connection.receive().await;
+    serving.abort();
+    drop(connection);
+
+    let agent = goose.agent.clone();
+    let stopping = tokio::spawn(async move { agent.stop_tasks_of("a").await });
+    assert_eq!(goose.next().await.answer_stop(1).await, ["answered"]);
+    stopping.await.unwrap().unwrap();
 }
 
 #[tokio::test]

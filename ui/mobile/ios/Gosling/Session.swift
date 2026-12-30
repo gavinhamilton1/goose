@@ -44,15 +44,24 @@ final class Session {
   private(set) var approvals: [Approval] = []
   private(set) var isWorking = false
   private(set) var isOpening = false
+  private(set) var chats: [Chat] = []
+  private(set) var isLoadingChats = false
+  /// The chat on screen, nil for one that hasn't been started yet.
+  private(set) var chat = UserDefaults.standard.string(forKey: "chat") {
+    didSet { UserDefaults.standard.set(chat, forKey: "chat") }
+  }
+  /// Whether a chat is on screen, rather than the list of them.
+  private(set) var isInChat = UserDefaults.standard.string(forKey: "chat") != nil
   var problem: String?
 
   private var phone: Phone?
   private var connection: Connection?
-  private var chat = UserDefaults.standard.string(forKey: "chat") {
-    didSet { UserDefaults.standard.set(chat, forKey: "chat") }
-  }
-  /// The items on screen predate this connection, and are about to be sent again.
+  private var nextPage: String?
+  private var refresh: Task<Void, Never>?
+  /// What is on screen is about to be sent again, from the beginning.
   private var isStale = false
+  /// How often the chat on screen was left.
+  private var departures = 0
   private var leftAt: Date?
 
   func pair(with code: String) async {
@@ -86,11 +95,8 @@ final class Session {
       guard self.laptop == laptop else { return connection.disconnect() }
       self.connection = connection
       status = .connected("goose \(connection.agent().version)")
-      if let chat {
-        isOpening = true
-        isStale = true
-        try connection.openChat(chat: chat)
-      }
+      if chat != nil { reopen() }
+      refreshChats()
       Task { await follow(connection) }
     } catch {
       connection = nil
@@ -115,20 +121,103 @@ final class Session {
     leftAt = .now
   }
 
+  var title: String {
+    guard let chat else { return "New chat" }
+    return chats.first { $0.id == chat }.map(\.name) ?? "goose"
+  }
+
   func startNewChat() {
-    guard !isWorking, !isOpening else { return }
+    leaveChat()
+    isInChat = true
+  }
+
+  func open(_ chat: Chat) {
+    leaveChat()
+    self.chat = chat.id
+    isInChat = true
+    reopen()
+  }
+
+  /// Back to the list. goose keeps working on the chat.
+  func closeChat() {
+    leaveChat()
+    isInChat = false
+  }
+
+  private func leaveChat() {
+    connection?.leaveChat()
+    departures += 1
     chat = nil
     items = []
+    approvals = []
+    isWorking = false
+    isOpening = false
+    isStale = false
+  }
+
+  private func reopen() {
+    guard let connection, let chat else { return }
+    isOpening = true
+    isStale = true
+    do {
+      try connection.openChat(chat: chat)
+    } catch {
+      isOpening = false
+      items.append(ChatItem(.notice, explain(error)))
+    }
+  }
+
+  /// Loads the list again, as far as it was loaded before.
+  func refreshChats() {
+    refresh?.cancel()
+    refresh = Task {
+      // Changes come in bursts.
+      if !chats.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
+      guard !Task.isCancelled else { return }
+      await loadChats(atLeast: chats.count, after: nil)
+    }
+  }
+
+  func loadMoreChats() async {
+    guard let nextPage, !isLoadingChats else { return }
+    await loadChats(atLeast: chats.count + 1, after: nextPage)
+  }
+
+  private func loadChats(atLeast count: Int, after start: String?) async {
+    guard let connection else { return }
+    isLoadingChats = true
+    defer { isLoadingChats = false }
+    do {
+      var loaded = start == nil ? [] : chats
+      var next = start
+      repeat {
+        let page = try await connection.listChats(after: next)
+        let known = Set(loaded.map(\.id))
+        loaded += page.chats.filter { !known.contains($0.id) }
+        next = page.next
+      } while next != nil && loaded.count < count
+      guard self.connection === connection, !Task.isCancelled else { return }
+      chats = loaded
+      nextPage = next
+    } catch {
+      if self.connection === connection, !Task.isCancelled { problem = explain(error) }
+    }
   }
 
   func send(_ text: String) async {
     guard let connection, !isWorking, !isOpening else { return }
     isWorking = true
     items.append(ChatItem(.user, text))
+    let departures = departures
     do {
-      if chat == nil { chat = try await connection.startChat() }
-      try connection.sendPrompt(chat: chat!, text: text)
+      var target = chat
+      if target == nil {
+        target = try await connection.startChat()
+        if departures == self.departures { chat = target }
+      }
+      try connection.sendPrompt(chat: target!, text: text)
     } catch {
+      guard departures == self.departures else { return }
       isWorking = false
       items.append(ChatItem(.notice, explain(error)))
     }
@@ -154,8 +243,9 @@ final class Session {
     }
     SavedLaptop.save(nil)
     laptop = nil
-    chat = nil
-    items = []
+    closeChat()
+    chats = []
+    nextPage = nil
     problem = nil
     status = .disconnected
   }
@@ -198,11 +288,26 @@ final class Session {
   }
 
   private func handle(_ event: Event) {
+    if case .chatsChanged = event { return refreshChats() }
+    // Said in a chat that was on screen before.
+    guard chat != nil else { return }
     if isStale {
-      isStale = false
-      items = []
+      switch event {
+      case .opening, .openFailed: isStale = false
+      default: return
+      }
     }
     switch event {
+    case .opening:
+      items = []
+      approvals = []
+      isWorking = false
+    case .outdated:
+      reopen()
+    case .approvalEnded(let id):
+      approvals.removeAll { $0.id == id }
+    case .chatsChanged:
+      break
     case .userText(let text):
       items.append(ChatItem(.user, text))
     case .working:
@@ -213,7 +318,7 @@ final class Session {
     case .openFailed(let message):
       isOpening = false
       chat = nil
-      items.append(ChatItem(.notice, "Your last chat couldn't be reopened. \(message)"))
+      items = [ChatItem(.notice, "This chat couldn't be opened. \(message)")]
     case .text(let text):
       if items.last?.kind == .goose {
         items[items.count - 1].text += text
@@ -250,6 +355,10 @@ final class Session {
       items[index] = ChatItem(.tool(.failed), items[index].text, id: items[index].id)
     }
   }
+}
+
+extension Chat: Identifiable {
+  var name: String { title.isEmpty ? "Untitled chat" : title }
 }
 
 private final class CodeRelay: PairingScreen {

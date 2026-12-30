@@ -3306,7 +3306,7 @@
     "defaultMessage": "Điện thoại đã ghép nối"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Điện thoại chỉ thấy các cuộc trò chuyện bắt đầu trên điện thoại, không thấy các cuộc trò chuyện của bạn ở đây."
+    "defaultMessage": "Điện thoại đã ghép nối hiển thị cùng các cuộc trò chuyện như ứng dụng này. Chúng có thể đọc và tiếp tục tất cả."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Mã QR ghép nối"

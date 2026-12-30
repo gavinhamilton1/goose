@@ -10,6 +10,7 @@ import {
   type SessionListItem,
 } from '../acp/sessions';
 import { groupSessionsByProject } from '../utils/projectSessions';
+import { useSessionListChanges } from './useSessionListChanges';
 
 const MAX_RECENT_SESSIONS = 25;
 
@@ -202,6 +203,17 @@ export function useNavigationSessions() {
     };
   }, []);
 
+  const refreshList = useCallback(() => {
+    const version = ++statusRefreshVersionRef.current;
+    acpListRecentSessions(MAX_RECENT_SESSIONS)
+      .then((listed) => {
+        if (version !== statusRefreshVersionRef.current) return;
+        setRecentSessions((prev) => mergeWithEmptyLocals(prev, listed));
+      })
+      .catch((error) => console.error('Failed to refresh sessions:', error));
+  }, []);
+  useSessionListChanges(refreshList);
+
   useEffect(() => {
     const streamStates = new Map<string, string>();
 
@@ -219,18 +231,12 @@ export function useNavigationSessions() {
         (previousStreamState === 'streaming' || previousStreamState === 'loading');
       if (!turnOrLoadFinished) return;
 
-      const version = ++statusRefreshVersionRef.current;
-      acpListRecentSessions(MAX_RECENT_SESSIONS)
-        .then((listed) => {
-          if (version !== statusRefreshVersionRef.current) return;
-          setRecentSessions((prev) => mergeWithEmptyLocals(prev, listed));
-        })
-        .catch((error) => console.error('Failed to refresh sessions:', error));
+      refreshList();
     };
 
     window.addEventListener(AppEvents.SESSION_STATUS_UPDATE, handleStatusUpdate);
     return () => window.removeEventListener(AppEvents.SESSION_STATUS_UPDATE, handleStatusUpdate);
-  }, []);
+  }, [refreshList]);
 
   const handleNavClick = useCallback(
     (path: string) => {

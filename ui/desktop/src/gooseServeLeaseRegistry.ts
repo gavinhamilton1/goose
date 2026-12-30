@@ -8,10 +8,18 @@ export interface AcpConnectionInfo {
   readonly isManagedBackend: boolean;
 }
 
+/** Keeps goose running for something that isn't a window. */
+export interface GooseServeHold {
+  readonly lease: GooseServeLease;
+  release: () => Promise<void>;
+}
+
 export interface GooseServeLease extends AcpConnectionInfo {
   secretKey: string;
+  certFingerprint: string | null;
   cleanup: () => Promise<void>;
   windowIds: Set<number>;
+  holds: Set<GooseServeHold>;
   cleanedUp: boolean;
   exited: boolean;
   exitCode: number | null;
@@ -20,6 +28,8 @@ export interface GooseServeLease extends AcpConnectionInfo {
 
 export class GooseServeLeaseRegistry {
   private leasesByWindowId = new Map<number, GooseServeLease>();
+  private heldLeases = new Set<GooseServeLease>();
+  private shared: Promise<GooseServeLease> | null = null;
 
   constructor(private readonly logger: Logger) {}
 
@@ -28,8 +38,10 @@ export class GooseServeLeaseRegistry {
       acpUrl: result.acpUrl,
       isManagedBackend: true,
       secretKey,
+      certFingerprint: result.certFingerprint,
       cleanup: result.cleanup,
       windowIds: new Set<number>(),
+      holds: new Set(),
       cleanedUp: false,
       exited: false,
       exitCode: null,
@@ -84,13 +96,54 @@ export class GooseServeLeaseRegistry {
       acpUrl,
       isManagedBackend: false,
       secretKey,
+      certFingerprint: null,
       cleanup,
       windowIds: new Set<number>(),
+      holds: new Set(),
       cleanedUp: false,
       exited: false,
       exitCode: null,
       exitSignal: null,
     };
+  }
+
+  /**
+   * Holds the one goose that every window and paired phone uses, so they all show the same
+   * chats. Starts it unless it is running already.
+   */
+  async holdShared(start: () => Promise<GooseServeLease>): Promise<GooseServeHold> {
+    for (;;) {
+      const starting = (this.shared ??= start());
+      let lease: GooseServeLease;
+      try {
+        lease = await starting;
+      } catch (error) {
+        if (this.shared === starting) {
+          this.shared = null;
+        }
+        throw error;
+      }
+      if (!lease.exited && !lease.cleanedUp) {
+        return this.hold(lease);
+      }
+      if (this.shared === starting) {
+        this.shared = null;
+      }
+    }
+  }
+
+  hold(lease: GooseServeLease): GooseServeHold {
+    const hold: GooseServeHold = {
+      lease,
+      release: async () => {
+        if (lease.holds.delete(hold)) {
+          await this.cleanupUnused(lease);
+        }
+      },
+    };
+    lease.holds.add(hold);
+    this.heldLeases.add(lease);
+    return hold;
   }
 
   get(windowId: number): GooseServeLease | null {
@@ -137,8 +190,15 @@ export class GooseServeLeaseRegistry {
     }
 
     lease.windowIds.delete(windowId);
-    if (lease.windowIds.size === 0) {
-      await this.cleanupLease(lease);
+    await this.cleanupUnused(lease);
+  }
+
+  private async cleanupUnused(lease: GooseServeLease) {
+    if (lease.holds.size === 0) {
+      this.heldLeases.delete(lease);
+      if (lease.windowIds.size === 0) {
+        await this.cleanupLease(lease);
+      }
     }
   }
 
@@ -152,6 +212,8 @@ export class GooseServeLeaseRegistry {
       this.leasesByWindowId.delete(windowId);
     }
     lease.windowIds.clear();
+    lease.holds.clear();
+    this.heldLeases.delete(lease);
 
     try {
       await lease.cleanup();
@@ -169,6 +231,6 @@ export class GooseServeLeaseRegistry {
   }
 
   private uniqueLeases(): GooseServeLease[] {
-    return [...new Set(this.leasesByWindowId.values())];
+    return [...new Set([...this.leasesByWindowId.values(), ...this.heldLeases])];
   }
 }

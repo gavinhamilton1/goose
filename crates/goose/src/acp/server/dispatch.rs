@@ -21,6 +21,7 @@ impl HandleDispatchFrom<Client> for AcpConnectionHandler {
             // new_session/load_session on this connection. Set-once per
             // connection; the result is ignored on later requests.
             let _ = connection.client_cx.set(cx.clone());
+            connection.listen_for_news();
             connection.start_thinking_effort_update_forwarder(&cx).await;
 
             // InitializeRequest runs inline: it sets connection-scoped state
@@ -215,6 +216,7 @@ impl HandleDispatchFrom<Client> for AcpConnectionHandler {
                                 }
                             };
                             cx.send_notification(notification)?;
+                            connection.tell_settings_changed(&session_id.0);
                             responder.respond(SetSessionConfigOptionResponse::new(config_options))?;
                             drop(config);
 
@@ -247,6 +249,7 @@ impl HandleDispatchFrom<Client> for AcpConnectionHandler {
                                             CurrentModeUpdate::new(mode_id),
                                         ),
                                     ))?;
+                                    connection.tell_settings_changed(&req.session_id.0);
                                     responder.respond(resp)?;
                                 }
                                 Err(e) => {

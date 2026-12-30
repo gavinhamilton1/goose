@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use goose_mobile::{Connection, Event, GoslingError};
+use goose_mobile::{Chat, Connection, Event, GoslingError};
 use serde_json::{json, Value};
 use tokio::io::{
     AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf,
@@ -31,7 +31,11 @@ impl Laptop {
     }
 
     async fn update(&mut self, update: Value) {
-        let params = json!({"sessionId": "chat", "update": update});
+        self.update_in("chat", update).await;
+    }
+
+    async fn update_in(&mut self, chat: &str, update: Value) {
+        let params = json!({"sessionId": chat, "update": update});
         self.send(json!({"jsonrpc": "2.0", "method": "session/update", "params": params}))
             .await;
     }
@@ -43,9 +47,26 @@ impl Laptop {
     }
 
     async fn running(&mut self, run: Option<&str>) {
-        let meta = json!({"goose": {"activeRunId": run}});
-        self.update(json!({"sessionUpdate": "session_info_update", "_meta": meta}))
-            .await;
+        self.tell("chat", json!({"activeRunId": run})).await;
+    }
+
+    async fn tell(&mut self, chat: &str, news: Value) {
+        let meta = json!({"goose": news});
+        self.update_in(
+            chat,
+            json!({"sessionUpdate": "session_info_update", "_meta": meta}),
+        )
+        .await;
+    }
+
+    /// Lets the phone open the chat, which is empty.
+    async fn open(&mut self, connection: &Connection) {
+        connection.open_chat("chat".into()).unwrap();
+        let load = self.receive().await;
+        self.tell("chat", json!({"replayStarted": true})).await;
+        self.reply(&load, json!({})).await;
+        assert_eq!(next(connection).await, Some(Event::Opening));
+        assert_eq!(next(connection).await, Some(Event::Opened));
     }
 
     async fn ask(&mut self, id: &str, command: &str) {
@@ -142,6 +163,7 @@ async fn a_reply_arrives_in_order() {
 #[tokio::test]
 async fn an_answer_applies_once_and_never_means_always() {
     let (connection, mut laptop) = connected().await;
+    laptop.open(&connection).await;
     for (id, allow, expected) in [("a", true, "id-allow_once"), ("b", false, "id-reject_once")] {
         laptop.ask(id, "rm -rf build").await;
         let Some(Event::ApprovalNeeded { details, .. }) = next(&connection).await else {
@@ -159,6 +181,7 @@ async fn an_answer_applies_once_and_never_means_always() {
 #[tokio::test]
 async fn hidden_characters_in_a_command_are_shown() {
     let (connection, mut laptop) = connected().await;
+    laptop.open(&connection).await;
     laptop.ask("a", "ls \u{202e}txt.exe").await;
     let Some(Event::ApprovalNeeded { details, .. }) = next(&connection).await else {
         panic!("expected an approval");
@@ -169,6 +192,7 @@ async fn hidden_characters_in_a_command_are_shown() {
 #[tokio::test]
 async fn stopping_withdraws_waiting_approvals() {
     let (connection, mut laptop) = connected().await;
+    laptop.open(&connection).await;
     laptop.ask("a", "ls").await;
     next(&connection).await;
     connection.stop("chat".into()).unwrap();
@@ -208,16 +232,18 @@ async fn reopening_a_chat_catches_up_with_a_running_turn() {
     assert_eq!(load["method"], "session/load");
     assert_eq!(load["params"]["sessionId"], "chat");
 
+    laptop.say("agent_message_chunk", "from before").await;
+    laptop.tell("chat", json!({"replayStarted": true})).await;
     laptop.say("user_message_chunk", "count").await;
     laptop.say("agent_message_chunk", "one ").await;
     laptop.running(Some("run")).await;
     laptop.reply(&load, json!({})).await;
-    laptop.say("user_message_chunk", "ignored").await;
     laptop.say("agent_message_chunk", "two").await;
     laptop.running(None).await;
 
     let text = |text: &str| Event::Text { text: text.into() };
     let expected = [
+        Event::Opening,
         Event::UserText {
             text: "count".into(),
         },
@@ -252,8 +278,10 @@ async fn a_reopened_turn_can_be_stopped() {
     let (connection, mut laptop) = connected().await;
     connection.open_chat("chat".into()).unwrap();
     let load = laptop.receive().await;
+    laptop.tell("chat", json!({"replayStarted": true})).await;
     laptop.running(Some("run")).await;
     laptop.reply(&load, json!({})).await;
+    assert_eq!(next(&connection).await, Some(Event::Opening));
     assert_eq!(next(&connection).await, Some(Event::Working));
     assert_eq!(next(&connection).await, Some(Event::Opened));
     connection.stop("chat".into()).unwrap();
@@ -274,6 +302,134 @@ async fn a_chat_that_is_gone_is_reported() {
         .await;
     let message = "Resource not found".into();
     assert_eq!(next(&connection).await, Some(Event::OpenFailed { message }));
+}
+
+#[tokio::test]
+async fn what_another_device_does_in_the_open_chat_shows() {
+    let (connection, mut laptop) = connected().await;
+    laptop.open(&connection).await;
+    laptop.say("user_message_chunk", "from the desk").await;
+    laptop.running(Some("run")).await;
+    laptop.ask("a", "ls").await;
+    laptop.tell("chat", json!({"answeredQuestion": "a"})).await;
+    laptop.tell("chat", json!({"answeredQuestion": "a"})).await;
+    laptop.running(None).await;
+    laptop.tell("chat", json!({"historyChanged": true})).await;
+
+    let text = "from the desk".into();
+    assert_eq!(next(&connection).await, Some(Event::UserText { text }));
+    assert_eq!(next(&connection).await, Some(Event::Working));
+    assert!(matches!(
+        next(&connection).await,
+        Some(Event::ApprovalNeeded { .. })
+    ));
+    let id = "a".to_string();
+    assert_eq!(next(&connection).await, Some(Event::ApprovalEnded { id }));
+    let reason = "EndTurn".into();
+    assert_eq!(next(&connection).await, Some(Event::Finished { reason }));
+    assert_eq!(next(&connection).await, Some(Event::Outdated));
+    assert!(connection.answer("a".into(), true).is_err());
+}
+
+#[tokio::test]
+async fn a_prompt_that_came_second_shows_the_first_ones_task() {
+    let (connection, mut laptop) = connected().await;
+    laptop.open(&connection).await;
+    connection
+        .send_prompt("chat".into(), "mine".into())
+        .unwrap();
+    let prompt = laptop.receive().await;
+    laptop.running(Some("theirs")).await;
+    let error = json!({"code": -32600, "message": "busy"});
+    laptop
+        .send(json!({"jsonrpc": "2.0", "id": prompt["id"], "error": error}))
+        .await;
+    laptop.running(None).await;
+    let message = "busy".into();
+    assert_eq!(next(&connection).await, Some(Event::Failed { message }));
+    assert_eq!(next(&connection).await, Some(Event::Working));
+    let reason = "EndTurn".into();
+    assert_eq!(next(&connection).await, Some(Event::Finished { reason }));
+}
+
+#[tokio::test]
+async fn only_the_open_chat_is_reported() {
+    let (connection, mut laptop) = connected().await;
+    laptop.open(&connection).await;
+    connection.send_prompt("chat".into(), "hi".into()).unwrap();
+    let prompt = laptop.receive().await;
+    laptop.ask("a", "ls").await;
+    next(&connection).await;
+
+    connection.open_chat("other".into()).unwrap();
+    let load = laptop.receive().await;
+    laptop.say("agent_message_chunk", "late").await;
+    laptop.ask("b", "ls").await;
+    laptop
+        .reply(&prompt, json!({"stopReason": "end_turn"}))
+        .await;
+    laptop.running(None).await;
+    laptop.tell("other", json!({"replayStarted": true})).await;
+    laptop.reply(&load, json!({})).await;
+    laptop.tell("elsewhere", json!({"listChanged": true})).await;
+    laptop
+        .update(json!({"sessionUpdate": "session_info_update", "title": "Renamed"}))
+        .await;
+
+    for event in [
+        Event::Opening,
+        Event::Opened,
+        Event::ChatsChanged,
+        Event::ChatsChanged,
+    ] {
+        assert_eq!(next(&connection).await, Some(event));
+    }
+    assert!(connection.answer("a".into(), true).is_err());
+    assert!(connection.answer("b".into(), true).is_err());
+
+    connection.leave_chat();
+    let content = json!({"type": "text", "text": "unseen"});
+    laptop
+        .update_in(
+            "other",
+            json!({"sessionUpdate": "agent_message_chunk", "content": content}),
+        )
+        .await;
+    laptop.tell("chat", json!({"listChanged": true})).await;
+    assert_eq!(next(&connection).await, Some(Event::ChatsChanged));
+}
+
+#[tokio::test]
+async fn every_chat_is_listed_in_pages() {
+    let (connection, mut laptop) = connected().await;
+    let serve = async {
+        for (cursor, next) in [(Value::Null, json!("more")), (json!("more"), Value::Null)] {
+            let request = laptop.receive().await;
+            assert_eq!(request["method"], "session/list");
+            assert_eq!(request["params"]["cursor"], cursor);
+            let chat = json!({
+                "sessionId": "chat", "cwd": "/work", "title": "Fix\u{202e} it",
+                "updatedAt": "2026-01-02T03:04:05+00:00",
+            });
+            laptop
+                .reply(&request, json!({"sessions": [chat], "nextCursor": next}))
+                .await;
+        }
+    };
+    let list = async {
+        let first = connection.list_chats(None).await.unwrap();
+        assert_eq!(first.next.as_deref(), Some("more"));
+        connection.list_chats(first.next).await.unwrap()
+    };
+    let (last, ()) = tokio::join!(list, serve);
+    let chat = Chat {
+        id: "chat".into(),
+        title: "Fix\\u{202e} it".into(),
+        folder: "/work".into(),
+        updated_at: Some(1767323045),
+    };
+    assert_eq!(last.chats, [chat]);
+    assert_eq!(last.next, None);
 }
 
 #[test]

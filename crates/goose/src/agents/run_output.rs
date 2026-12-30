@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use anyhow::anyhow;
 use futures::stream::{BoxStream, StreamExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use tracing::warn;
 
 use crate::agents::AgentEvent;
@@ -25,8 +26,8 @@ fn count_saved(conversation: &Conversation) -> SavedMessages {
     saved
 }
 
-/// What a run produces, for the one connection watching it. A run can outlive that
-/// connection, so messages the session record may not hold yet are kept for the next.
+/// What a run produces, for every connection watching it. A run can outlive them all, so
+/// messages the session record may not hold yet are kept for whoever watches next.
 #[derive(Default)]
 pub(crate) struct RunOutput {
     state: Mutex<OutputState>,
@@ -38,8 +39,18 @@ struct OutputState {
     /// with its connection, so nobody can pick it up.
     saved: Option<SavedMessages>,
     unsaved: Vec<Message>,
-    watcher: Option<mpsc::UnboundedSender<Output>>,
+    /// The message that started the run.
+    prompt: Option<Message>,
+    watchers: HashMap<u64, Watcher>,
+    /// Several clients may be asked the same question; only the first answer counts.
+    answered: HashSet<String>,
     running: bool,
+}
+
+struct Watcher {
+    events: mpsc::UnboundedSender<Output>,
+    /// Ends the stream at once when the connection starts watching afresh.
+    _replaced: DropGuard,
 }
 
 impl RunOutput {
@@ -48,11 +59,10 @@ impl RunOutput {
         if let (Some(_), Ok(AgentEvent::Message(message))) = (&state.saved, &event) {
             state.unsaved.push(message.clone());
         }
-        let unseen = match &state.watcher {
-            Some(watcher) => watcher.send(event).err().map(|unsent| unsent.0),
-            None => Some(event),
-        };
-        if let Some(Err(error)) = unseen {
+        state
+            .watchers
+            .retain(|_, watcher| watcher.events.send(event.clone()).is_ok());
+        if let (true, Err(error)) = (state.watchers.is_empty(), event) {
             warn!(%error, "Run failed with no connection watching");
         }
     }
@@ -60,7 +70,10 @@ impl RunOutput {
     pub(crate) fn finish(&self) {
         let mut state = self.state.lock().expect("run output poisoned");
         state.running = false;
-        state.watcher = None;
+        for (_, watcher) in state.watchers.drain() {
+            // What is already queued must still arrive.
+            watcher._replaced.disarm();
+        }
     }
 
     /// Everything published so far is in `conversation`.
@@ -71,33 +84,56 @@ impl RunOutput {
     }
 
     /// Called once, by the connection that starts the run.
-    pub(crate) fn begin(&self) -> EventStream {
-        self.state.lock().expect("run output poisoned").running = true;
-        self.watch()
-            .expect("nobody else can watch before this")
-            .events
+    pub(crate) fn begin(&self, connection: u64, prompt: Option<Message>) -> EventStream {
+        let mut state = self.state.lock().expect("run output poisoned");
+        state.running = true;
+        state.prompt = prompt;
+        state.add_watcher(connection)
+    }
+
+    /// Watches a run from its start, for a connection that has the session open. Only valid
+    /// before the run produces anything.
+    pub(crate) fn follow(&self, connection: u64) -> EventStream {
+        let mut state = self.state.lock().expect("run output poisoned");
+        state.add_watcher(connection)
     }
 
     /// Starts watching: first the messages that may not be saved yet, then live output.
     /// Read the session record after this, not before, or a message saved in between is
-    /// missed. `None` when the run is over or a connection is already watching.
-    pub(crate) fn watch(&self) -> Option<PickedUpRun> {
+    /// missed. Replaces the connection's earlier watch. `None` when the run is over, or
+    /// stops with its connection.
+    pub(crate) fn watch(&self, connection: u64) -> Option<PickedUpRun> {
         let mut state = self.state.lock().expect("run output poisoned");
-        let watched = state.watcher.as_ref().is_some_and(|tx| !tx.is_closed());
-        if !state.running || watched {
-            return None;
-        }
-        let (tx, rx) = mpsc::unbounded_channel();
+        let saved = state.saved.clone().filter(|_| state.running)?;
+        let events = state.add_watcher(connection);
+        let watcher = &state.watchers[&connection];
         for message in &state.unsaved {
-            let _ = tx.send(Ok(AgentEvent::Message(message.clone())));
+            let _ = watcher
+                .events
+                .send(Ok(AgentEvent::Message(message.clone())));
         }
-        state.watcher = Some(tx);
         Some(PickedUpRun {
-            events: UnboundedReceiverStream::new(rx)
-                .map(|event| event.map_err(|error| anyhow!(error)))
-                .boxed(),
-            saved: state.saved.clone().unwrap_or_default(),
+            events,
+            saved,
+            prompt: state.prompt.clone(),
         })
+    }
+
+    pub(crate) fn is_watched_by_others(&self, connection: u64) -> bool {
+        let state = self.state.lock().expect("run output poisoned");
+        let mut watchers = state.watchers.iter();
+        watchers.any(|(id, watcher)| *id != connection && !watcher.events.is_closed())
+    }
+
+    pub(crate) fn is_answered(&self, question_id: &str) -> bool {
+        let state = self.state.lock().expect("run output poisoned");
+        state.answered.contains(question_id)
+    }
+
+    /// Whether this answer is the first, and so the one that counts.
+    pub(crate) fn accept_answer(&self, question_id: &str) -> bool {
+        let mut state = self.state.lock().expect("run output poisoned");
+        state.answered.insert(question_id.to_string())
     }
 
     /// The question was answered, so the next connection must not be asked it again.
@@ -110,12 +146,37 @@ impl RunOutput {
     }
 }
 
+impl OutputState {
+    fn add_watcher(&mut self, connection: u64) -> EventStream {
+        let (events, received) = mpsc::unbounded_channel();
+        let replaced = CancellationToken::new();
+        let watcher = Watcher {
+            events,
+            _replaced: replaced.clone().drop_guard(),
+        };
+        self.watchers.insert(connection, watcher);
+        UnboundedReceiverStream::new(received)
+            .take_until(replaced.cancelled_owned())
+            .map(|event| event.map_err(|error| anyhow!(error)))
+            .boxed()
+    }
+}
+
 pub(crate) struct PickedUpRun {
     events: EventStream,
     saved: SavedMessages,
+    prompt: Option<Message>,
 }
 
 impl PickedUpRun {
+    /// The message that started the run, when it was too new to be in `conversation`.
+    pub(crate) fn prompt_missing_from(&self, conversation: &Conversation) -> Option<Message> {
+        let prompt = self.prompt.as_ref()?;
+        let mut messages = conversation.messages().iter();
+        let is_there = messages.any(|message| message.id == prompt.id);
+        (!is_there).then(|| prompt.clone())
+    }
+
     /// The run's output without the messages `conversation` already has. Chunks in a row
     /// with one ID are one saved message.
     pub(crate) fn events_after(self, conversation: &Conversation) -> EventStream {
@@ -178,7 +239,7 @@ mod tests {
     fn unwatched(saved: &[Message]) -> RunOutput {
         let output = RunOutput::default();
         output.all_saved(&conversation(saved));
-        drop(output.begin());
+        drop(output.begin(1, None));
         output
     }
 
@@ -206,7 +267,7 @@ mod tests {
         output.all_saved(&conversation(&saved));
         publish(&output, &message("2", "unsaved"));
 
-        let run = output.watch().unwrap();
+        let run = output.watch(2).unwrap();
         publish(&output, &message("2", "live"));
         output.finish();
 
@@ -218,7 +279,7 @@ mod tests {
     async fn a_message_saved_while_picking_up_is_not_repeated() {
         let output = unwatched(&[]);
         publish(&output, &message("1", "a"));
-        let run = output.watch().unwrap();
+        let run = output.watch(2).unwrap();
         publish(&output, &message("1", "b"));
         publish(&output, &message("2", "next"));
         output.finish();
@@ -234,7 +295,7 @@ mod tests {
         publish(&output, &message("x", "first"));
         publish(&output, &message("tool", "result"));
         publish(&output, &message("x", "second "));
-        let run = output.watch().unwrap();
+        let run = output.watch(2).unwrap();
         publish(&output, &message("x", "reply"));
         output.finish();
 
@@ -244,18 +305,53 @@ mod tests {
         assert_eq!(texts(events).await, ["second ", "reply"]);
     }
 
-    #[test]
-    fn only_one_connection_watches_and_only_while_it_runs() {
+    #[tokio::test]
+    async fn everyone_watching_gets_everything_while_it_runs() {
         let output = RunOutput::default();
-        assert!(output.watch().is_none());
-        let first = output.begin();
-        assert!(output.watch().is_none());
-
-        drop(first);
-        assert!(output.watch().is_some());
-
+        assert!(output.watch(1).is_none());
+        output.all_saved(&Conversation::empty());
+        let first = output.begin(1, None);
+        let second = output.follow(2);
+        publish(&output, &message("1", "a"));
+        let third = output.watch(3).unwrap();
+        publish(&output, &message("1", "b"));
         output.finish();
-        assert!(output.watch().is_none());
+
+        assert!(output.watch(4).is_none());
+        assert_eq!(texts(first).await, ["a", "b"]);
+        assert_eq!(texts(second).await, ["a", "b"]);
+        let third = third.events_after(&Conversation::empty());
+        assert_eq!(texts(third).await, ["a", "b"]);
+    }
+
+    #[tokio::test]
+    async fn watching_afresh_ends_the_earlier_watch() {
+        let output = RunOutput::default();
+        output.all_saved(&Conversation::empty());
+        let earlier = output.begin(1, None);
+        publish(&output, &message("1", "a"));
+        let again = output.watch(1).unwrap();
+        assert_eq!(texts(earlier).await, [""; 0]);
+        assert!(!output.is_watched_by_others(1));
+        output.finish();
+        let again = again.events_after(&Conversation::empty());
+        assert_eq!(texts(again).await, ["a"]);
+    }
+
+    #[test]
+    fn a_run_that_stops_with_its_connection_cannot_be_picked_up() {
+        let output = RunOutput::default();
+        let _events = output.begin(1, None);
+        assert!(output.watch(2).is_none());
+    }
+
+    #[test]
+    fn only_the_first_answer_counts() {
+        let output = RunOutput::default();
+        assert!(!output.is_answered("question"));
+        assert!(output.accept_answer("question"));
+        assert!(!output.accept_answer("question"));
+        assert!(output.is_answered("question"));
     }
 
     #[tokio::test]
@@ -272,7 +368,7 @@ mod tests {
         );
         output.forget_question("question");
 
-        let run = output.watch().unwrap();
+        let run = output.watch(2).unwrap();
         output.finish();
         assert_eq!(run.events_after(&Conversation::empty()).count().await, 0);
     }

@@ -19,20 +19,18 @@ pub fn get_recipe_library_dir(is_global: bool) -> PathBuf {
     }
 }
 
-fn local_recipe_dirs() -> Vec<PathBuf> {
-    let mut local_dirs = vec![PathBuf::from(".")];
+fn local_recipe_dirs(project: &Path) -> Vec<PathBuf> {
+    let mut local_dirs = vec![project.to_path_buf()];
 
     if let Ok(recipe_path_env) = env::var(GOOSE_RECIPE_PATH_ENV_VAR) {
         let path_separator = if cfg!(windows) { ';' } else { ':' };
         local_dirs.extend(recipe_path_env.split(path_separator).map(PathBuf::from));
     }
     local_dirs.push(get_recipe_library_dir(true));
-    local_dirs.push(get_recipe_library_dir(false));
+    local_dirs.push(project.join(".goose/recipes"));
 
     // Also scan .agents/recipes/ for consistency with the .agents/ convention
-    if let Ok(cwd) = env::current_dir() {
-        local_dirs.push(cwd.join(".agents/recipes"));
-    }
+    local_dirs.push(project.join(".agents/recipes"));
     if let Some(home) = dirs::home_dir() {
         local_dirs.push(home.join(".agents/recipes"));
     }
@@ -62,7 +60,7 @@ pub fn load_local_recipe_file(recipe_name: &str) -> Result<RecipeFile> {
         ));
     }
 
-    let search_dirs = local_recipe_dirs();
+    let search_dirs = local_recipe_dirs(&env::current_dir()?);
     for dir in &search_dirs {
         if let Ok(result) = load_recipe_file_from_dir(dir, recipe_name) {
             return Ok(result);
@@ -82,9 +80,9 @@ pub fn load_local_recipe_file(recipe_name: &str) -> Result<RecipeFile> {
     ))
 }
 
-pub fn list_local_recipes() -> Result<Vec<(PathBuf, Recipe)>> {
+pub fn list_local_recipes(project: &Path) -> Result<Vec<(PathBuf, Recipe)>> {
     let mut recipes = Vec::new();
-    for dir in local_recipe_dirs() {
+    for dir in local_recipe_dirs(project) {
         if let Ok(dir_recipes) = scan_directory_for_recipes(&dir) {
             recipes.extend(dir_recipes);
         }

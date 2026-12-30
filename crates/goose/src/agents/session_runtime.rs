@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 
 use super::active_run::ActiveRunRegistry;
 use super::extension_manager::ClientContext;
+use super::session_news::NewsListeners;
 use super::tool_confirmation_coordinator::ToolConfirmationCoordinator;
 use crate::conversation::message::Message;
 use crate::session::SessionNameUpdate;
@@ -29,6 +30,7 @@ pub struct SessionRuntime {
     lifetimes: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub(super) confirmations: ToolConfirmationCoordinator,
     pub runs: Arc<ActiveRunRegistry>,
+    pub(crate) news: NewsListeners,
 }
 
 impl SessionRuntime {
@@ -41,6 +43,7 @@ impl SessionRuntime {
             lifetimes: Mutex::new(HashMap::new()),
             confirmations: ToolConfirmationCoordinator::new(),
             runs: Arc::new(ActiveRunRegistry::default()),
+            news: NewsListeners::default(),
         }
     }
 
@@ -150,6 +153,15 @@ impl SessionRuntime {
             .get(session_id)
             .and_then(|connections| connections.last())
             .and_then(|(_, attachment)| attachment.session_names.clone())
+    }
+
+    pub(crate) fn latest_client(&self, session_id: &str) -> Option<ClientContext> {
+        self.attachments
+            .lock()
+            .expect("session runtime poisoned")
+            .get(session_id)
+            .and_then(|connections| connections.last())
+            .map(|(_, attachment)| attachment.client.clone())
     }
 
     pub(super) fn steer_queue(&self, session_id: &str) -> SteerQueue {

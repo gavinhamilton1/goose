@@ -3306,7 +3306,7 @@
     "defaultMessage": "Ponsel yang dipasangkan"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Ponsel hanya melihat obrolan yang dimulai di ponsel, bukan obrolan Anda di sini."
+    "defaultMessage": "Ponsel yang dipasangkan menampilkan obrolan yang sama dengan aplikasi ini. Ponsel dapat membaca dan melanjutkan semuanya."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Kode QR pemasangan"

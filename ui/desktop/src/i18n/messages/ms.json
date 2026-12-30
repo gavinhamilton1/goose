@@ -3306,7 +3306,7 @@
     "defaultMessage": "Telefon yang dipasangkan"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Telefon hanya melihat sembang yang dimulakan pada telefon, bukan sembang anda di sini."
+    "defaultMessage": "Telefon yang dipasangkan memaparkan sembang yang sama seperti aplikasi ini. Telefon boleh membaca dan meneruskan semuanya."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Kod QR pasangan"

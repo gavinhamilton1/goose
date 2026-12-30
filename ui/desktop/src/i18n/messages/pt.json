@@ -3306,7 +3306,7 @@
     "defaultMessage": "Telefones emparelhados"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Os telefones veem apenas as conversas iniciadas em telefones, não as suas conversas daqui."
+    "defaultMessage": "Os telefones emparelhados mostram as mesmas conversas que esta aplicação. Podem ler e continuar todas elas."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Código QR de emparelhamento"

@@ -3306,7 +3306,7 @@
     "defaultMessage": "Telefoni associati"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "I telefoni vedono solo le chat avviate sui telefoni, non quelle che hai qui."
+    "defaultMessage": "I telefoni associati mostrano le stesse chat di questa app. Possono leggerle e continuarle tutte."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Codice QR di associazione"

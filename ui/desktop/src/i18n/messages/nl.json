@@ -3411,7 +3411,7 @@
     "defaultMessage": "Gekoppelde telefoons"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Telefoons zien alleen chats die op telefoons zijn gestart, niet je chats hier."
+    "defaultMessage": "Gekoppelde telefoons tonen dezelfde chats als deze app. Ze kunnen ze allemaal lezen en voortzetten."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "QR-code om te koppelen"

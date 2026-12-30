@@ -1,5 +1,6 @@
 package io.github.gavinhamilton1.gosling
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,14 +24,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,7 +40,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,18 +51,22 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(session: Session) {
+    BackHandler(onBack = session::closeChat)
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("goose") },
+                title = {
+                    Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 navigationIcon = {
+                    TextButton(onClick = session::closeChat) { Text("Chats") }
+                },
+                actions = {
                     TextButton(
                         onClick = session::startNewChat,
-                        enabled = session.items.isNotEmpty() && !session.isWorking &&
-                            !session.isOpening,
-                    ) { Text("New chat") }
+                        enabled = session.chat != null,
+                    ) { Text("New") }
                 },
-                actions = { LaptopMenu(session) },
             )
         },
         bottomBar = { Controls(session) },
@@ -149,7 +150,7 @@ private fun Empty(status: Status, modifier: Modifier) {
     }
 }
 
-private fun describe(status: Status) = when (status) {
+fun describe(status: Status) = when (status) {
     Status.Disconnected -> "Not connected"
     Status.Connecting -> "Connecting…"
     is Status.Connected -> "Connected to ${status.agent}"
@@ -174,11 +175,7 @@ private fun Controls(session: Session) {
             if (session.status is Status.Connected) {
                 Composer(session)
             } else {
-                session.problem?.let { Problem(it) }
-                val connecting = session.status == Status.Connecting
-                Button(onClick = session::connect, enabled = !connecting) {
-                    Text(if (connecting) "Connecting…" else "Reconnect")
-                }
+                Reconnect(session)
             }
         }
     }
@@ -240,46 +237,5 @@ private fun ApprovalCard(session: Session, approval: Approval) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LaptopMenu(session: Session) {
-    var isOpen by remember { mutableStateOf(false) }
-    var isForgetting by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { isOpen = true }) { Text("Laptop") }
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
-            DropdownMenuItem(
-                text = { Text(describe(session.status)) },
-                onClick = {},
-                enabled = false,
-            )
-            DropdownMenuItem(
-                text = { Text("Forget this laptop") },
-                onClick = {
-                    isOpen = false
-                    isForgetting = true
-                },
-            )
-        }
-    }
-    if (isForgetting) {
-        AlertDialog(
-            onDismissRequest = { isForgetting = false },
-            title = { Text("Forget this laptop?") },
-            text = {
-                Text("You'll need a new code to pair again. Remove this phone on the laptop too.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    isForgetting = false
-                    session.forget()
-                }) { Text("Forget") }
-            },
-            dismissButton = {
-                TextButton(onClick = { isForgetting = false }) { Text("Cancel") }
-            },
-        )
     }
 }

@@ -487,4 +487,17 @@ describe('acpChatSessionController.updateMessage', () => {
       'attempt-1'
     );
   });
+
+  it('asks goose to stop a run that another client started', () => {
+    vi.mocked(acpChatSessionStore.getSnapshot).mockReturnValue({
+      ...snapshotWithActivePrompt(null),
+      activeRunId: 'run-1',
+    });
+    vi.mocked(acpCancelPrompt).mockResolvedValue(undefined);
+
+    acpChatSessionController.stop(SESSION_ID);
+
+    expect(acpCancelPrompt).toHaveBeenCalledWith(SESSION_ID);
+    expect(acpChatSessionActions.setChatState).not.toHaveBeenCalled();
+  });
 });

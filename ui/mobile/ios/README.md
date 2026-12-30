@@ -1,7 +1,8 @@
 # Gosling for iPhone (prototype)
 
 A SwiftUI app over the shared Rust core in `crates/goose-mobile`. It pairs with a
-laptop, chats with goose there, asks before running tools, and can stop a reply.
+laptop and shows the same chats as goose Desktop there. Whatever happens in an open
+chat appears on both, and either can answer an approval or stop a reply.
 See the [plan](../../../MOBILE_COMPANION_PLAN.md).
 
 goose keeps working while the app is away, and the app reopens the last chat.
@@ -37,5 +38,5 @@ Choose your team under Signing & Capabilities. The phone can't reach a relay on
 
 - `PhoneIdentity.swift`: the Secure Enclave key and keychain.
 - `Session.swift`: the pairing, connection and conversation.
-- `PairingView`, `ScannerView`, `ChatView`: the screens.
+- `PairingView`, `ScannerView`, `ChatListView`, `ChatView`: the screens.
 - `Generated/`: the built core and its Swift bindings. Not committed.

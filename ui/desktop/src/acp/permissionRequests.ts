@@ -54,6 +54,24 @@ export function resolveAcpPermissionRequest(
   return true;
 }
 
+/** Takes away a question that was answered somewhere else. */
+export function dismissAcpPermissionRequest(sessionId: string, toolCallId: string): void {
+  const key = permissionRequestKey(sessionId, toolCallId);
+  const pending = pendingRequests.get(key);
+  if (!pending) {
+    return;
+  }
+
+  pendingRequests.delete(key);
+  acpChatSessionActions.cancelPermissionRequest(sessionId, toolCallId, pending.generation);
+  acpChatSessionActions.resolveUserInputRequest(
+    sessionId,
+    acpPermissionUserInputRequestId(toolCallId)
+  );
+  // goose ignores this, as it has its answer.
+  pending.resolve(cancelledPermissionResponse());
+}
+
 export function cancelAcpPermissionRequestsForSession(sessionId: string): void {
   for (const [key, pending] of pendingRequests) {
     if (pending.request.sessionId === sessionId) {

@@ -6,17 +6,34 @@ import type { SessionNotification } from '@agentclientprotocol/sdk/unstable';
 import { AppEvents } from '../constants/events';
 import { maybeHandlePlatformEvent } from '../utils/platform_events';
 import { toolNotificationEvent } from './adapter/toolNotifications';
+import { isRecord } from './adapter/shared';
+import { acpChatSessionController } from './chatSessionController';
 import { acpChatSessionActions, acpChatSessionStore } from './chatSessionStore';
+import {
+  cancelAcpElicitationRequestsForSession,
+  dismissAcpElicitationRequest,
+} from './elicitationRequests';
 import { publishLiveVoiceInteractionEnded } from './liveVoiceNotifications';
+import {
+  cancelAcpPermissionRequestsForSession,
+  dismissAcpPermissionRequest,
+} from './permissionRequests';
 
 export function handleAcpSessionNotification(notification: SessionNotification): Promise<void> {
-  const sessionNameBeforeNotification = acpChatSessionStore.getSnapshot(notification.sessionId)
-    ?.session?.name;
+  if (handleOtherClientsChange(notification)) {
+    return Promise.resolve();
+  }
+
+  const snapshot = acpChatSessionStore.getSnapshot(notification.sessionId);
+  const sessionNameBeforeNotification = snapshot?.session?.name;
   const updatedName =
     notification.update.sessionUpdate === 'session_info_update'
       ? notification.update.title
       : undefined;
-  acpChatSessionActions.applyAcpSessionNotification(notification);
+  // Renames arrive for every chat, and only those shown here need the rest.
+  if (snapshot || !updatedName) {
+    acpChatSessionActions.applyAcpSessionNotification(notification);
+  }
   maybeHandleLivePlatformEvent(notification);
 
   if (updatedName && updatedName !== sessionNameBeforeNotification) {
@@ -28,6 +45,43 @@ export function handleAcpSessionNotification(notification: SessionNotification):
   }
 
   return Promise.resolve();
+}
+
+/** Handles what another window or a paired phone did, and returns whether that was all. */
+function handleOtherClientsChange({ sessionId, update }: SessionNotification): boolean {
+  if (update.sessionUpdate !== 'session_info_update' || !isRecord(update._meta?.goose)) {
+    return false;
+  }
+
+  const { listChanged, historyChanged, replayStarted, answeredQuestion, activeRunId } =
+    update._meta.goose;
+  if (listChanged === true) {
+    window.dispatchEvent(new CustomEvent(AppEvents.SESSION_LIST_CHANGED));
+    return true;
+  }
+  if (historyChanged === true) {
+    if (acpChatSessionStore.getSnapshot(sessionId)) {
+      void acpChatSessionController.restoreSession(sessionId);
+    }
+    return true;
+  }
+  if (replayStarted === true) {
+    acpChatSessionActions.restartSessionReplay(sessionId);
+    return true;
+  }
+  if (typeof answeredQuestion === 'string') {
+    dismissAcpPermissionRequest(sessionId, answeredQuestion);
+    dismissAcpElicitationRequest(sessionId, answeredQuestion);
+    return true;
+  }
+  if (
+    activeRunId === null &&
+    acpChatSessionStore.getSnapshot(sessionId)?.activePromptAttemptId == null
+  ) {
+    cancelAcpPermissionRequestsForSession(sessionId);
+    cancelAcpElicitationRequestsForSession(sessionId);
+  }
+  return false;
 }
 
 function maybeHandleLivePlatformEvent(notification: SessionNotification): void {

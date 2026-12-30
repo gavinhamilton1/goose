@@ -12,6 +12,7 @@ use agent_client_protocol::{
 use tracing::warn;
 
 use crate::action_required_manager::ElicitationOutcome;
+use crate::agents::session_news::SessionNews;
 use crate::session::SessionManager;
 
 pub(super) struct PendingFormElicitation<'a> {
@@ -34,6 +35,17 @@ impl super::AcpConnection {
             message,
             requested_schema,
         } = form;
+        let output = self
+            .runs()
+            .agent_run_output(session_id)
+            .filter(|_| self.keep_runs);
+        if let Some(output) = &output {
+            let someone_else_can_answer =
+                !self.supports_acp_elicitation() && output.is_watched_by_others(self.connection_id);
+            if someone_else_can_answer || output.is_answered(elicitation_id) {
+                return Ok(());
+            }
+        }
         if !self.supports_acp_elicitation() {
             warn!(
                 session_id = %session_id,
@@ -97,6 +109,14 @@ impl super::AcpConnection {
             goose.insert("elicitationRequester".to_string(), requester.into());
         }
 
+        if let Some(goose) = meta
+            .entry("goose")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+        {
+            goose.insert("questionId".to_string(), elicitation_id.into());
+        }
+
         let request = CreateElicitationRequest::new(
             ElicitationFormMode::new(
                 ElicitationSessionScope::new(acp_session_id.clone()),
@@ -130,6 +150,16 @@ impl super::AcpConnection {
                     }
                 };
 
+                if let Some(output) = &output {
+                    if !output.accept_answer(&callback_elicitation_id) {
+                        return Ok(());
+                    }
+                    output.forget_question(&callback_elicitation_id);
+                    callback_services.runtime.news.tell(SessionNews::Answered {
+                        session_id: callback_session_id.clone(),
+                        question_id: callback_elicitation_id.clone(),
+                    });
+                }
                 record_acp_elicitation_response(
                     &callback_services.session_manager,
                     &callback_session_id,
@@ -137,13 +167,6 @@ impl super::AcpConnection {
                     response,
                 )
                 .await;
-                if let Some(output) = callback_services
-                    .runtime
-                    .runs
-                    .agent_run_output(&callback_session_id)
-                {
-                    output.forget_question(&callback_elicitation_id);
-                }
 
                 Ok(())
             })

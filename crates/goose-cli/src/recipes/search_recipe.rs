@@ -31,7 +31,7 @@ pub fn list_available_recipes() -> Result<Vec<RecipeInfo>> {
     let mut recipes = Vec::new();
 
     // Search local recipes
-    if let Ok(local_recipes) = list_local_recipes() {
+    if let Ok(local_recipes) = list_local_recipes(&std::env::current_dir()?) {
         recipes.extend(local_recipes.into_iter().map(|(path, recipe)| {
             let name = path
                 .file_stem()

@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use agent_client_protocol_schema::v1::{
-    CancelNotification, ContentBlock, InitializeRequest, InitializeResponse, LoadSessionRequest,
-    Meta, NewSessionRequest, NewSessionResponse, PermissionOption, PermissionOptionKind,
-    PromptRequest, PromptResponse, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome, SessionNotification, SessionUpdate,
-    StopReason, ToolCallStatus,
+    CancelNotification, ContentBlock, InitializeRequest, InitializeResponse, ListSessionsRequest,
+    ListSessionsResponse, LoadSessionRequest, Meta, NewSessionRequest, NewSessionResponse,
+    PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
+    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
+    SelectedPermissionOutcome, SessionNotification, SessionUpdate, StopReason, ToolCallStatus,
 };
 use agent_client_protocol_schema::ProtocolVersion;
 use anyhow::{anyhow, Context, Result};
@@ -30,9 +30,29 @@ pub struct AgentInfo {
     pub version: String,
 }
 
+/// A chat on the laptop, wherever it was started.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Chat {
+    pub id: String,
+    pub title: String,
+    pub folder: String,
+    /// In seconds since 1970, if goose knows.
+    pub updated_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatPage {
+    pub chats: Vec<Chat>,
+    /// Where the next page starts, if there is one.
+    pub next: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum Event {
-    /// Something the owner said earlier, when a chat is reopened.
+    /// The chat being opened follows from its beginning. Events before this one belong to
+    /// what was open earlier.
+    Opening,
+    /// Something the owner said, when a chat is opened or from another device.
     UserText {
         text: String,
     },
@@ -54,7 +74,11 @@ pub enum Event {
         title: String,
         details: String,
     },
-    /// goose is still working in the chat being reopened. `Finished` follows later.
+    /// An approval was answered on another device.
+    ApprovalEnded {
+        id: String,
+    },
+    /// goose is working on something this connection didn't ask for. `Finished` follows later.
     Working,
     /// Everything said so far in the reopened chat has been reported.
     Opened,
@@ -69,13 +93,19 @@ pub enum Event {
     Failed {
         message: String,
     },
+    /// What was said in the open chat has changed, so it has to be opened again.
+    Outdated,
+    /// The list of chats has changed.
+    ChatsChanged,
 }
 
 /// Who is waiting for the reply to a request.
 enum Waiting {
     Caller(oneshot::Sender<Result<Value>>),
     /// Reported as an event, so it stays in order with the text before it.
-    Turn,
+    Turn {
+        chat: String,
+    },
     /// Also reported as an event.
     Opening,
 }
@@ -90,13 +120,50 @@ struct State {
     last_id: u64,
     waiting: HashMap<u64, Waiting>,
     approvals: HashMap<String, Approval>,
-    is_opening: bool,
-    /// A turn that an earlier connection started, so its end isn't a reply to a request.
-    earlier_turn: EarlierTurn,
+    /// The chat on screen. goose also reports on others that were open before.
+    chat: Option<String>,
+    /// How often the chat on screen was left.
+    departures: u64,
+    opening: Option<Opening>,
+    is_running: bool,
+    /// A turn that this connection didn't start, so its end isn't a reply to a request.
+    others_turn: OthersTurn,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Opening {
+    /// What arrives now was sent before goose began to send the chat.
+    Requested,
+    Started,
+}
+
+impl State {
+    fn leave_chat(&mut self) {
+        self.chat = None;
+        self.departures += 1;
+        self.opening = None;
+        self.is_running = false;
+        self.others_turn = OthersTurn::None;
+        self.approvals.clear();
+        self.waiting
+            .retain(|_, waiting| matches!(waiting, Waiting::Caller(_)));
+    }
+
+    fn shows(&self, chat: &str) -> bool {
+        self.chat.as_deref() == Some(chat) && self.opening != Some(Opening::Requested)
+    }
+
+    fn has_own_turn(&self) -> bool {
+        let mut waiting = self.waiting.values();
+        waiting.any(|waiting| match waiting {
+            Waiting::Turn { chat } => self.chat.as_ref() == Some(chat),
+            _ => false,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
-enum EarlierTurn {
+enum OthersTurn {
     #[default]
     None,
     Running,
@@ -158,8 +225,8 @@ impl Link {
         self.send(json!({"jsonrpc": "2.0", "id": approval.request_id, "result": result}))
     }
 
-    /// Returns the event this message causes, if any.
-    fn receive(&self, line: &str) -> Result<Option<Event>> {
+    /// Returns the events this message causes.
+    fn receive(&self, line: &str) -> Result<Vec<Event>> {
         let mut message: Value = serde_json::from_str(line)?;
         let id = message["id"].take();
         let params = message["params"].take();
@@ -172,28 +239,28 @@ impl Link {
             return Ok(match waiting {
                 Some(Waiting::Caller(caller)) => {
                     let _ = caller.send(result);
-                    None
+                    vec![]
                 }
-                Some(Waiting::Turn) => Some(turn_ended(result)),
-                Some(Waiting::Opening) => {
-                    self.state().is_opening = false;
-                    Some(match result {
-                        Ok(_) => Event::Opened,
-                        Err(error) => Event::OpenFailed {
-                            message: format!("{error:#}"),
-                        },
-                    })
+                Some(Waiting::Turn { chat }) if self.state().chat.as_ref() == Some(&chat) => {
+                    self.turn_ended(result)
                 }
-                None => None,
+                Some(Waiting::Turn { .. }) => vec![],
+                Some(Waiting::Opening) => self.opened(result),
+                None => vec![],
             });
         };
         match method {
             // goose may add kinds of update this version doesn't know.
             "session/update" => Ok(serde_json::from_value::<SessionNotification>(params)
-                .ok()
-                .and_then(|notification| self.event_for(notification.update))),
+                .map(|notification| self.updated(notification))
+                .unwrap_or_default()),
             "session/request_permission" => {
                 let request: RequestPermissionRequest = serde_json::from_value(params)?;
+                // Left unanswered, as another device may still answer it. Opening the chat
+                // asks again.
+                if !self.state().shows(&request.session_id.0) {
+                    return Ok(vec![]);
+                }
                 let id_in_app = request.tool_call.tool_call_id.to_string();
                 let title = request.tool_call.fields.title.as_deref();
                 let event = Event::ApprovalNeeded {
@@ -206,48 +273,108 @@ impl Link {
                     options: request.options,
                 };
                 self.state().approvals.insert(id_in_app, approval);
-                Ok(Some(event))
+                Ok(vec![event])
             }
-            _ if id.is_null() => Ok(None),
+            _ if id.is_null() => Ok(vec![]),
             _ => {
                 let error = json!({"code": METHOD_NOT_FOUND, "message": "not supported"});
                 self.send(json!({"jsonrpc": "2.0", "id": id, "error": error}))?;
-                Ok(None)
+                Ok(vec![])
             }
         }
     }
 
-    fn event_for(&self, update: SessionUpdate) -> Option<Event> {
-        match update {
-            SessionUpdate::SessionInfoUpdate(update) => {
-                let meta = update.meta?;
-                self.run_changed(!meta.get("goose")?.get("activeRunId")?.is_null())
-            }
-            // The app already shows what it sends itself.
-            SessionUpdate::UserMessageChunk(chunk) if self.state().is_opening => {
-                match chunk.content {
-                    ContentBlock::Text(text) => Some(Event::UserText { text: text.text }),
-                    _ => None,
-                }
-            }
-            update => event_for(update),
+    fn updated(&self, notification: SessionNotification) -> Vec<Event> {
+        let chat = notification.session_id.0;
+        let info = match notification.update {
+            SessionUpdate::SessionInfoUpdate(info) => info,
+            update if self.state().shows(&chat) => return event_for(update).into_iter().collect(),
+            _ => return vec![],
+        };
+        let mut events = Vec::new();
+        if !info.title.is_undefined() {
+            events.push(Event::ChatsChanged);
         }
-    }
-
-    fn run_changed(&self, is_running: bool) -> Option<Event> {
+        let Some(news) = info.meta.as_ref().and_then(|meta| meta.get("goose")) else {
+            return events;
+        };
+        if news["listChanged"] == true {
+            events.push(Event::ChatsChanged);
+        }
         let mut state = self.state();
+        if state.chat.as_deref() != Some(&*chat) {
+            return events;
+        }
+        if news["replayStarted"] == true && state.opening.is_some() {
+            state.opening = Some(Opening::Started);
+            events.push(Event::Opening);
+        }
+        if !state.shows(&chat) {
+            return events;
+        }
+        if news["historyChanged"] == true {
+            events.push(Event::Outdated);
+        }
+        if let Some(id) = news["answeredQuestion"].as_str() {
+            if state.approvals.remove(id).is_some() {
+                events.push(Event::ApprovalEnded { id: id.into() });
+            }
+        }
+        if let Some(run) = news.get("activeRunId") {
+            events.extend(state.run_changed(!run.is_null()));
+        }
+        events
+    }
+
+    fn opened(&self, result: Result<Value>) -> Vec<Event> {
+        let mut state = self.state();
+        let opening = state.opening.take();
+        match result {
+            Ok(_) if opening == Some(Opening::Started) => vec![Event::Opened],
+            Ok(_) => vec![Event::Opening, Event::Opened],
+            Err(error) => {
+                state.leave_chat();
+                let message = format!("{error:#}");
+                vec![Event::OpenFailed { message }]
+            }
+        }
+    }
+
+    fn turn_ended(&self, result: Result<Value>) -> Vec<Event> {
+        let reply = result.and_then(|value| Ok(serde_json::from_value::<PromptResponse>(value)?));
+        let mut state = self.state();
+        match reply {
+            Ok(reply) => vec![finished(reply.stop_reason)],
+            Err(error) => {
+                let message = format!("{error:#}");
+                let mut events = vec![Event::Failed { message }];
+                // Another device was first, so goose works on that instead.
+                if state.is_running {
+                    state.others_turn = OthersTurn::Running;
+                    events.push(Event::Working);
+                }
+                events
+            }
+        }
+    }
+}
+
+impl State {
+    fn run_changed(&mut self, is_running: bool) -> Option<Event> {
+        self.is_running = is_running;
         if is_running {
-            if !state.is_opening {
+            if self.has_own_turn() {
                 return None;
             }
-            state.earlier_turn = EarlierTurn::Running;
+            self.others_turn = OthersTurn::Running;
             return Some(Event::Working);
         }
-        let reason = match std::mem::take(&mut state.earlier_turn) {
-            EarlierTurn::None => return None,
-            EarlierTurn::Running => StopReason::EndTurn,
-            EarlierTurn::Stopping => StopReason::Cancelled,
+        let reason = match std::mem::take(&mut self.others_turn) {
+            OthersTurn::None => return None,
+            OthersTurn::Running => StopReason::EndTurn,
+            OthersTurn::Stopping => StopReason::Cancelled,
         };
+        self.approvals.clear();
         Some(finished(reason))
     }
 }
@@ -259,7 +386,7 @@ async fn read_messages(
 ) -> Result<()> {
     let mut lines = BufReader::new(reader).lines();
     while let Some(line) = lines.next_line().await? {
-        if let Some(event) = link.receive(&line)? {
+        for event in link.receive(&line)? {
             events.send(event)?;
         }
     }
@@ -329,41 +456,82 @@ impl Connection {
         self.agent.clone()
     }
 
-    /// Starts a chat and returns its ID.
+    /// The chats on the laptop, most recent first. `after` is where an earlier page ended.
+    pub async fn list_chats(&self, after: Option<String>) -> Result<ChatPage, GoslingError> {
+        let request = ListSessionsRequest::new().cursor(after);
+        let page: ListSessionsResponse = self.link.call("session/list", request).await?;
+        let chats = page.sessions.into_iter().map(|session| Chat {
+            id: session.session_id.to_string(),
+            title: visible(session.title.as_deref().unwrap_or_default()),
+            folder: visible(&session.cwd.to_string_lossy()),
+            updated_at: session
+                .updated_at
+                .and_then(|time| chrono::DateTime::parse_from_rfc3339(&time).ok())
+                .map(|time| time.timestamp()),
+        });
+        Ok(ChatPage {
+            chats: chats.collect(),
+            next: page.next_cursor,
+        })
+    }
+
+    /// Starts a chat, leaves the one that was open, and returns the new one's ID.
     pub async fn start_chat(&self) -> Result<String, GoslingError> {
+        let departures = {
+            let mut state = self.link.state();
+            state.leave_chat();
+            state.departures
+        };
         // The laptop chooses the folder; ACP just requires an absolute path.
         let request = NewSessionRequest::new("/");
         let reply: NewSessionResponse = self.link.call("session/new", request).await?;
-        Ok(reply.session_id.to_string())
+        let chat = reply.session_id.to_string();
+        let mut state = self.link.state();
+        // Unless another chat was opened meanwhile.
+        if state.departures == departures {
+            state.chat = Some(chat.clone());
+        }
+        Ok(chat)
     }
 
-    /// Reopens a chat from an earlier connection. What was said in it arrives through
-    /// [`Connection::next_event`], ending with `Opened` or `OpenFailed`. If goose is still
-    /// working on it, `Working` comes before that and the rest follows as it happens.
+    /// Opens a chat instead of the one that was open. `Opening` and what was said in it
+    /// arrive through [`Connection::next_event`], ending with `Opened` or `OpenFailed`. If
+    /// goose is working on it, `Working` comes before that and the rest follows as it
+    /// happens, as does whatever other devices do in it later.
     pub fn open_chat(&self, chat: String) -> Result<(), GoslingError> {
         let mut meta = Meta::new();
         meta.insert("replayTail".into(), json!(REPLAYED_MESSAGES));
-        let request = LoadSessionRequest::new(chat, "/").meta(meta);
-        self.link.state().is_opening = true;
+        let request = LoadSessionRequest::new(chat.clone(), "/").meta(meta);
+        {
+            let mut state = self.link.state();
+            state.leave_chat();
+            state.chat = Some(chat);
+            state.opening = Some(Opening::Requested);
+        }
         Ok(self
             .link
             .request("session/load", request, Waiting::Opening)?)
     }
 
+    /// Stops reporting on the open chat. Its task goes on.
+    pub fn leave_chat(&self) {
+        self.link.state().leave_chat();
+    }
+
     /// The reply arrives through [`Connection::next_event`], ending with
     /// `Finished` or `Failed`.
     pub fn send_prompt(&self, chat: String, text: String) -> Result<(), GoslingError> {
-        let request = PromptRequest::new(chat, vec![text.into()]);
+        let request = PromptRequest::new(chat.clone(), vec![text.into()]);
         Ok(self
             .link
-            .request("session/prompt", request, Waiting::Turn)?)
+            .request("session/prompt", request, Waiting::Turn { chat })?)
     }
 
     pub fn stop(&self, chat: String) -> Result<(), GoslingError> {
         let approvals = {
             let mut state = self.link.state();
-            if state.earlier_turn == EarlierTurn::Running {
-                state.earlier_turn = EarlierTurn::Stopping;
+            if state.others_turn == OthersTurn::Running {
+                state.others_turn = OthersTurn::Stopping;
             }
             std::mem::take(&mut state.approvals)
         };
@@ -408,16 +576,6 @@ impl Connection {
     }
 }
 
-fn turn_ended(result: Result<Value>) -> Event {
-    let reply = result.and_then(|value| Ok(serde_json::from_value::<PromptResponse>(value)?));
-    match reply {
-        Ok(reply) => finished(reply.stop_reason),
-        Err(error) => Event::Failed {
-            message: format!("{error:#}"),
-        },
-    }
-}
-
 fn finished(reason: StopReason) -> Event {
     Event::Finished {
         reason: format!("{reason:?}"),
@@ -436,6 +594,10 @@ fn describe(error: &Value) -> String {
 
 fn event_for(update: SessionUpdate) -> Option<Event> {
     match update {
+        SessionUpdate::UserMessageChunk(chunk) => match chunk.content {
+            ContentBlock::Text(text) => Some(Event::UserText { text: text.text }),
+            _ => None,
+        },
         SessionUpdate::AgentMessageChunk(chunk) => match chunk.content {
             ContentBlock::Text(text) => Some(Event::Text { text: text.text }),
             _ => None,

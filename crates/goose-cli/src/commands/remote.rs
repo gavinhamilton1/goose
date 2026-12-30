@@ -1,21 +1,17 @@
 //! Shares goose with paired phones, driven by goose Desktop.
 //!
-//! Commands arrive on stdin and events leave on stdout, one JSON object per line. goose
-//! runs inside this process, so ending it always ends whatever a phone started. It stops
-//! when stdin closes, which also happens if goose Desktop crashes.
+//! Commands arrive on stdin and events leave on stdout, one JSON object per line. Phones use
+//! the same goose as goose Desktop's windows, so both have the same chats. When stdin closes,
+//! which also happens if goose Desktop crashes, this stops what phones started and exits.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use fs2::FileExt;
-use goose::acp::server::AcpBuiltinSelection;
-use goose::acp::server_factory::{AcpServer, AcpServerFactoryConfig};
-use goose::acp::transport::create_router;
-use goose::agents::GoosePlatform;
 use goose::config::paths::Paths;
 use goose_remote::{
     Agent, Host, HostConfig, Identity, PairingRequest, Pin, TrustStore, PAIRING_LIFETIME,
@@ -179,14 +175,14 @@ impl Drop for Connected {
     }
 }
 
-pub async fn handle_remote_command(relay: String, folder: PathBuf) -> Result<()> {
+pub async fn handle_remote_command(relay: String, agent: Arc<Agent>) -> Result<()> {
     let state = Paths::in_data_dir("remote");
     let desktop = Arc::new(Desktop {
         trust: TrustStore::new(state.join("trust.json")),
         connections: Mutex::default(),
         approval: Mutex::default(),
     });
-    let result = share(relay, &folder, &state, &desktop).await;
+    let result = share(relay, agent, &state, &desktop).await;
     if let Err(error) = &result {
         desktop.tell(&Event::Failed {
             message: format!("{error:#}"),
@@ -195,11 +191,16 @@ pub async fn handle_remote_command(relay: String, folder: PathBuf) -> Result<()>
     result
 }
 
-async fn share(relay: String, folder: &Path, state: &Path, desktop: &Arc<Desktop>) -> Result<()> {
+async fn share(
+    relay: String,
+    agent: Arc<Agent>,
+    state: &Path,
+    desktop: &Arc<Desktop>,
+) -> Result<()> {
     let mut commands = read_commands();
     let identity = Identity::load_or_create(&state.join("identity.json"))?;
     let _lock = lock(&state.join("running.lock")).await?;
-    let (agent, server) = start_goose(folder.canonicalize()?).await?;
+    let goose_stops = agent.clone().watch().await?;
     let (give_up, mut gave_up) = mpsc::unbounded_channel();
     let (asking, serving, stopping) = (desktop.clone(), desktop.clone(), agent.clone());
     let served = agent.clone();
@@ -221,7 +222,8 @@ async fn share(relay: String, folder: &Path, state: &Path, desktop: &Arc<Desktop
             let give_up = give_up.clone();
             Box::pin(async move {
                 if let Err(error) = agent.stop_tasks_of(&pin).await {
-                    let error = error.context("a removed phone's task would not stop");
+                    let error = error
+                        .context("a removed phone's task would not stop; quit goose to stop it");
                     give_up.send(error).ok();
                 }
             })
@@ -250,7 +252,7 @@ async fn share(relay: String, folder: &Path, state: &Path, desktop: &Arc<Desktop
     let result = tokio::select! {
         result = work => result,
         result = running => result?,
-        result = server => result?.and(Err(anyhow!("goose stopped"))),
+        () = goose_stops => Err(anyhow!("goose stopped")),
         Some(error) = gave_up.recv() => Err(error),
         () = told_to_stop() => Ok(()),
     };
@@ -327,25 +329,6 @@ async fn lock(path: &Path) -> Result<std::fs::File> {
         .await
         .context("remote access is already running in another goose")?;
     Ok(file)
-}
-
-async fn start_goose(folder: PathBuf) -> Result<(Arc<Agent>, tokio::task::JoinHandle<Result<()>>)> {
-    let server = Arc::new(AcpServer::new(AcpServerFactoryConfig {
-        builtins: AcpBuiltinSelection::from_requested(Vec::new()),
-        config_dir: Paths::config_dir(),
-        goose_platform: GoosePlatform::GooseCli,
-        additional_source_roots: crate::cli::additional_source_roots(),
-        session_cwd: None,
-        enable_scheduler: false,
-        keep_runs: true,
-    }));
-    let secret = crate::cli::generate_serve_secret_key();
-    let router = create_router(server, secret.clone(), true, Vec::new());
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
-    let address = format!("ws://{}/acp", listener.local_addr()?);
-    let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
-    let serving = tokio::spawn(async move { Ok(axum::serve(listener, service).await?) });
-    Ok((Agent::new(address, secret, folder), serving))
 }
 
 async fn told_to_stop() {

@@ -20,6 +20,7 @@ use crate::agents::extension_manager::{
 };
 use crate::agents::platform_extensions::{PlatformExtensionContext, PlatformExtensions};
 use crate::agents::provider_manager::{provider_name_for, Backend, ProviderManager};
+use crate::agents::session_news::SessionNews;
 use crate::agents::session_runtime::{Attachment, SessionRuntime};
 use crate::agents::state_machine::{
     has_unapplied_tool_confirmation_response, pending_tool_confirmations,
@@ -348,7 +349,8 @@ pub struct StateMachineServices {
     pub platform_extensions: PlatformExtensions,
 
     pub(super) tool_inspection_manager: ToolInspectionManager,
-    pub(super) hook_manager: crate::hooks::HookManager,
+    /// Fixed hooks. Otherwise each session uses those of its own folder.
+    fixed_hooks: Option<crate::hooks::HookManager>,
     turn_settings: Option<TurnSettings>,
     disabled_extension_keys: Arc<HashSet<String>>,
 }
@@ -602,9 +604,7 @@ impl StateMachineServices {
             goose_platform: config.goose_platform,
             disable_session_naming: config.disable_session_naming,
             runtime: SessionRuntime::new(config.max_sessions),
-            hook_manager: config.hooks.unwrap_or_else(|| {
-                crate::hooks::HookManager::load(std::env::current_dir().ok().as_deref())
-            }),
+            fixed_hooks: config.hooks,
             turn_settings: config.turn_settings,
             disabled_extension_keys,
         });
@@ -616,6 +616,13 @@ impl StateMachineServices {
             scheduler.run_jobs_on(&services);
         }
         services
+    }
+
+    pub(super) fn hooks_in(&self, folder: &std::path::Path) -> crate::hooks::HookManager {
+        match &self.fixed_hooks {
+            Some(hooks) => hooks.clone(),
+            None => crate::hooks::HookManager::load(Some(folder)),
+        }
     }
 
     pub async fn steer(&self, session_id: &str, message: Message) -> Result<()> {
@@ -948,6 +955,7 @@ impl StateMachineServices {
         false
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn create_state_machine(
         self: &Arc<Self>,
         provider: Arc<dyn Provider>,
@@ -956,6 +964,7 @@ impl StateMachineServices {
         session_config: SessionConfig,
         cancel: CancellationToken,
         steer_queue: SteerQueue,
+        hook_manager: crate::hooks::HookManager,
     ) -> Result<StateMachine<'_, Session, GooseEffect>> {
         let tool_snapshot = self
             .runtime
@@ -970,6 +979,7 @@ impl StateMachineServices {
             cancel,
             steer_queue,
             tool_snapshot,
+            hook_manager,
         )
         .await
     }
@@ -984,6 +994,7 @@ impl StateMachineServices {
         cancel: CancellationToken,
         steer_queue: SteerQueue,
         tool_snapshot: Arc<StdMutex<Option<Arc<ToolSnapshot>>>>,
+        hook_manager: crate::hooks::HookManager,
     ) -> Result<StateMachine<'_, Session, GooseEffect>> {
         let settings = match &self.turn_settings {
             Some(settings) => settings.clone(),
@@ -1013,7 +1024,7 @@ impl StateMachineServices {
             services: Arc::clone(self),
             tool_snapshot,
             tool_inspection_manager: &self.tool_inspection_manager,
-            hook_manager: self.hook_manager.clone(),
+            hook_manager,
             steer_queue,
             subagent_runner: ForegroundSubagentRunner::new(Arc::clone(self)),
             retry_timeout: settings.retry_timeout,
@@ -1147,6 +1158,9 @@ impl StateMachineServices {
         session_manager
             .add_message(&session_config.id, &user_message)
             .await?;
+        self.runtime.news.tell(SessionNews::ListChanged {
+            session_id: session_id.clone(),
+        });
         self.emit_hooks_for_saved_prompt(&session_config.id).await?;
 
         if !self.disable_session_naming {
@@ -1157,9 +1171,14 @@ impl StateMachineServices {
             let manager = session_manager.clone();
             let tx = self.runtime.session_names(&session_id);
             let id = session_id.clone();
+            let services = Arc::clone(self);
             tokio::spawn(async move {
                 match manager.maybe_update_name(&id, provider).await {
                     Ok(Some(update)) => {
+                        services
+                            .runtime
+                            .news
+                            .tell(SessionNews::Renamed(update.clone()));
                         if let Some(tx) = tx {
                             if tx.send(update).is_err() {
                                 tracing::warn!("Failed to publish generated session name");
@@ -1333,6 +1352,7 @@ impl StateMachineServices {
             .map(|conversation| conversation.messages().as_slice())
             .unwrap_or_default();
         let steer_queue = self.runtime.steer_queue(&session_id);
+        let hook_manager = self.hooks_in(&session.working_dir);
         let machine = match backend {
             Backend::Provider(provider) => {
                 let saved_provider_session_id =
@@ -1366,6 +1386,7 @@ impl StateMachineServices {
                     session_config,
                     cancel.clone(),
                     steer_queue,
+                    hook_manager.clone(),
                 )
                 .await?
             }
@@ -1408,12 +1429,12 @@ impl StateMachineServices {
                     handoff_memo,
                     Arc::clone(self),
                     steer_queue,
+                    hook_manager.clone(),
                     stop_hook_block_cap,
                     cancel.clone(),
                 )
             }
         };
-        let hook_manager = self.hook_manager.clone();
         let tool_snapshot = self
             .runtime
             .confirmations

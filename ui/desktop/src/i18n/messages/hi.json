@@ -3306,7 +3306,7 @@
     "defaultMessage": "पेयर किए गए फ़ोन"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "फ़ोन केवल फ़ोन पर शुरू की गई चैट देखते हैं, यहाँ की आपकी चैट नहीं।"
+    "defaultMessage": "पेयर किए गए फ़ोन वही चैट दिखाते हैं जो इस ऐप में हैं। वे सभी चैट पढ़ सकते हैं और जारी रख सकते हैं।"
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "पेयरिंग QR कोड"

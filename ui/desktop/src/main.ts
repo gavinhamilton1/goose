@@ -33,7 +33,11 @@ import { buildGooseEnv, findGooseBinaryPath, startGooseServe } from './gooseServ
 import { RemoteAccess } from './remoteAccess';
 import { isRemoteAccessOn, type RemoteAccessState } from './types/remoteAccess';
 import { getLoginShellPath } from './loginShellPath';
-import { GooseServeLeaseRegistry, type GooseServeLease } from './gooseServeLeaseRegistry';
+import {
+  GooseServeLeaseRegistry,
+  type GooseServeHold,
+  type GooseServeLease,
+} from './gooseServeLeaseRegistry';
 import { normalizeAcpHttpBaseUrl } from './acp/url';
 import { expandTilde, sanitizeGoosePathRoot } from './utils/pathUtils';
 import log from './utils/logger';
@@ -980,6 +984,51 @@ function getRegularWindows(): BrowserWindow[] {
 
 const gooseServeLeases = new GooseServeLeaseRegistry(log);
 
+/** Starts the goose that every window and paired phone shares. */
+async function startLocalGoose(): Promise<GooseServeLease> {
+  const certificate = trustBackendCertificate('127.0.0.1', null);
+  try {
+    const goose = await startGooseServe({
+      serverSecret: GENERATED_SECRET,
+      // Every chat has its own folder, so this one doesn't matter to them.
+      dir: os.homedir(),
+      tls: true,
+      keepRuns: true,
+      env: {
+        GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
+      },
+      loginShellPath: await getLoginShellPath(log),
+      isPackaged: app.isPackaged,
+      resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+      logger: log,
+      diagnosticsDir: STARTUP_LOGS_DIR,
+      readinessFetch: net.fetch as unknown as typeof globalThis.fetch,
+    });
+    const stopGoose = goose.cleanup;
+    if (!goose.certFingerprint) {
+      await stopGoose();
+      throw new Error('goose serve started with TLS but did not return a certificate fingerprint');
+    }
+    const fingerprint = normalizeFingerprint(goose.certFingerprint);
+    if (certificate.trust.fingerprint && certificate.trust.fingerprint !== fingerprint) {
+      await stopGoose();
+      throw new Error('goose serve TLS certificate fingerprint did not match readiness probe');
+    }
+    certificate.trust.fingerprint = fingerprint;
+    goose.cleanup = async () => {
+      try {
+        await stopGoose();
+      } finally {
+        certificate.release();
+      }
+    };
+    return gooseServeLeases.create(goose, GENERATED_SECRET);
+  } catch (error) {
+    certificate.release();
+    throw error;
+  }
+}
+
 const windowPowerSaveBlockers = new Map<number, number>(); // windowId -> blockerId
 // Track pending initial messages per window
 const pendingInitialMessages = new Map<number, string>(); // windowId -> initialMessage
@@ -1064,9 +1113,8 @@ const createChat = async (
     }
   }
 
-  const serverSecret = externalBackend ? externalBackend.secret : GENERATED_SECRET;
-  let workingDir = resolveWorkingDir(externalBackend?.workingDir, dir, os.homedir());
-  let gooseServeLease: GooseServeLease | null = null;
+  const workingDir = resolveWorkingDir(externalBackend?.workingDir, dir, os.homedir());
+  let gooseHold: GooseServeHold;
 
   if (externalBackend) {
     let externalCertificateTrust: BackendCertificateTrustRegistration | null = null;
@@ -1083,7 +1131,7 @@ const createChat = async (
 
       const externalBackendCheck = await connectRemoteBackend({
         baseUrl: externalBaseUrl,
-        serverSecret,
+        serverSecret: externalBackend.secret,
         pinnedHostname: externalBackend.certFingerprint ? externalBase.hostname : null,
       });
       if (!externalBackendCheck.ok) {
@@ -1123,10 +1171,12 @@ const createChat = async (
       const originLease = leaseBackendOrigin(resolvedAcpUrl);
       const leaseCertificateTrust = externalCertificateTrust;
       externalCertificateTrust = null;
-      gooseServeLease = gooseServeLeases.createExternal(resolvedAcpUrl, serverSecret, async () => {
-        originLease.release();
-        leaseCertificateTrust?.release();
-      });
+      gooseHold = gooseServeLeases.hold(
+        gooseServeLeases.createExternal(resolvedAcpUrl, externalBackend.secret, async () => {
+          originLease.release();
+          leaseCertificateTrust?.release();
+        })
+      );
     } catch (error) {
       externalCertificateTrust?.release();
       log.error('External ACP backend is misconfigured', error);
@@ -1156,44 +1206,9 @@ const createChat = async (
       return;
     }
   } else {
-    const localCertificateTrust = trustBackendCertificate('127.0.0.1', null);
-
-    const loginShellPath = await getLoginShellPath(log);
-
-    let gooseServeResult: Awaited<ReturnType<typeof startGooseServe>>;
     try {
-      gooseServeResult = await startGooseServe({
-        serverSecret,
-        dir: workingDir,
-        tls: true,
-        env: {
-          GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
-        },
-        loginShellPath,
-        isPackaged: app.isPackaged,
-        resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
-        logger: log,
-        diagnosticsDir: STARTUP_LOGS_DIR,
-        readinessFetch: net.fetch as unknown as typeof globalThis.fetch,
-      });
-      if (!gooseServeResult.certFingerprint) {
-        await gooseServeResult.cleanup();
-        throw new Error(
-          'goose serve started with TLS but did not return a certificate fingerprint'
-        );
-      }
-
-      const localCertFingerprint = normalizeFingerprint(gooseServeResult.certFingerprint);
-      if (
-        localCertificateTrust.trust.fingerprint &&
-        localCertificateTrust.trust.fingerprint !== localCertFingerprint
-      ) {
-        await gooseServeResult.cleanup();
-        throw new Error('goose serve TLS certificate fingerprint did not match readiness probe');
-      }
-      localCertificateTrust.trust.fingerprint = localCertFingerprint;
+      gooseHold = await gooseServeLeases.holdShared(startLocalGoose);
     } catch (error) {
-      localCertificateTrust.release();
       log.error('goose serve failed to start', error);
       dialog.showMessageBoxSync({
         type: 'error',
@@ -1209,28 +1224,7 @@ const createChat = async (
       app.quit();
       return;
     }
-
-    workingDir = gooseServeResult.workingDir;
-    const cleanupGooseServe = gooseServeResult.cleanup;
-    gooseServeResult.cleanup = async () => {
-      try {
-        await cleanupGooseServe();
-      } finally {
-        localCertificateTrust.release();
-      }
-    };
-    gooseServeLease = gooseServeLeases.create(gooseServeResult, serverSecret);
   }
-
-  const cleanupUnregisteredGooseServeLease = async () => {
-    if (!gooseServeLease) {
-      return;
-    }
-
-    const lease = gooseServeLease;
-    gooseServeLease = null;
-    await gooseServeLeases.cleanupLease(lease);
-  };
 
   let mainWindowState: ReturnType<typeof windowStateKeeper>;
   let mainWindow: BrowserWindow;
@@ -1289,18 +1283,15 @@ const createChat = async (
       },
     });
   } catch (error) {
-    await cleanupUnregisteredGooseServeLease();
+    await gooseHold.release();
     throw error;
   }
 
-  if (gooseServeLease) {
-    const lease = gooseServeLease;
-    mainWindow.once('closed', () => {
-      void gooseServeLeases.releaseWindow(mainWindow.id);
-    });
-    gooseServeLeases.attachWindow(mainWindow.id, lease);
-    gooseServeLease = null;
-  }
+  mainWindow.once('closed', () => {
+    void gooseServeLeases.releaseWindow(mainWindow.id);
+  });
+  gooseServeLeases.attachWindow(mainWindow.id, gooseHold.lease);
+  void gooseHold.release();
 
   if (!app.isPackaged) {
     installExtension(REACT_DEVELOPER_TOOLS, {
@@ -2010,20 +2001,49 @@ const remoteAccess = new RemoteAccess({
     folder: getSettings().remoteAccess.folder || os.homedir(),
   },
   launch: async ({ relay, folder }) => {
+    if (getActiveExternalBackend(getSettings())) {
+      throw new Error('Remote access works only with the goose on this computer, not a remote one');
+    }
     const goosePath = findGooseBinaryPath({
       isPackaged: app.isPackaged,
       resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
     });
     const loginShellPath = await getLoginShellPath(log);
-    return spawn(goosePath, ['remote', '--relay', relay, '--folder', folder], {
-      env: buildGooseEnv(
+    const hold = await gooseServeLeases.holdShared(startLocalGoose);
+    const { acpUrl, certFingerprint, secretKey } = hold.lease;
+    const address = new URL(acpUrl);
+    // It holds the secret, which other programs could read from the arguments.
+    address.search = '';
+    try {
+      const child = spawn(
         goosePath,
-        { GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined },
-        loginShellPath
-      ) as typeof process.env,
-      cwd: folder,
-      windowsHide: true,
-    });
+        [
+          'remote',
+          ...['--relay', relay],
+          ...['--folder', folder],
+          ...['--goose', address.toString()],
+          ...['--fingerprint', certFingerprint ?? ''],
+        ],
+        {
+          env: buildGooseEnv(
+            goosePath,
+            {
+              GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
+              GOOSE_SERVER__SECRET_KEY: secretKey,
+            },
+            loginShellPath
+          ) as typeof process.env,
+          cwd: folder,
+          windowsHide: true,
+        }
+      );
+      child.once('error', () => void hold.release());
+      child.once('close', () => void hold.release());
+      return child;
+    } catch (error) {
+      await hold.release();
+      throw error;
+    }
   },
   // Asked here rather than in the page, which also shows what goose and its tools produce.
   approve: async ({ label, number }, signal) => {
@@ -2038,7 +2058,7 @@ const remoteAccess = new RemoteAccess({
       title: 'Allow this phone?',
       message: `“${label}” wants to control goose. Does it show ${number}?`,
       detail:
-        'If the number matches, the phone will be able to chat with goose and have it run commands on this computer. If it doesn’t match, or you didn’t start this, don’t allow it.',
+        'If the number matches, the phone will be able to read all your chats and have goose run commands on this computer. If it doesn’t match, or you didn’t start this, don’t allow it.',
       buttons: ['Don’t Allow', 'Allow'],
       defaultId: 0,
       cancelId: 0,

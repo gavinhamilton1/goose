@@ -3,7 +3,6 @@ import SwiftUI
 struct ChatView: View {
   @Environment(Session.self) private var session
   @State private var draft = ""
-  @State private var isForgetting = false
 
   var body: some View {
     ScrollView {
@@ -21,35 +20,13 @@ struct ChatView: View {
       if session.items.isEmpty && !session.isOpening { empty }
     }
     .safeAreaInset(edge: .bottom) { controls }
-    .navigationTitle("goose")
+    .navigationTitle(session.title)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .topBarLeading) {
-        Button("New chat", systemImage: "square.and.pencil") { session.startNewChat() }
-          .disabled(session.items.isEmpty || session.isWorking || session.isOpening)
-      }
       ToolbarItem(placement: .topBarTrailing) {
-        Menu("Laptop", systemImage: "laptopcomputer") {
-          Text(statusText)
-          Button("Forget this laptop", systemImage: "trash", role: .destructive) {
-            isForgetting = true
-          }
-        }
+        Button("New chat", systemImage: "square.and.pencil") { session.startNewChat() }
+          .disabled(session.chat == nil)
       }
-    }
-    .alert("Forget this laptop?", isPresented: $isForgetting) {
-      Button("Forget", role: .destructive) { session.forget() }
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text("You'll need a new code to pair again. Remove this phone on the laptop too.")
-    }
-  }
-
-  private var statusText: String {
-    switch session.status {
-    case .disconnected: "Not connected"
-    case .connecting: "Connecting…"
-    case .connected(let agent): "Connected to \(agent)"
     }
   }
 
@@ -61,7 +38,7 @@ struct ChatView: View {
         .frame(width: 88)
         .clipShape(.rect(cornerRadius: 20))
         .accessibilityHidden(true)
-      Text(statusText).font(.headline)
+      Text(session.status.text).font(.headline)
       if case .connected = session.status {
         Text("Ask goose to do something on your laptop.").foregroundStyle(.secondary)
       }
@@ -76,12 +53,7 @@ struct ChatView: View {
       if case .connected = session.status {
         composer
       } else {
-        if let problem = session.problem { ProblemLabel(problem) }
-        Button(session.status == .connecting ? "Connecting…" : "Reconnect") {
-          Task { await session.connect() }
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(session.status == .connecting)
+        ReconnectView()
       }
     }
     .padding()

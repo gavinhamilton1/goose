@@ -8,9 +8,15 @@ import {
   handleAcpGooseSessionNotification,
   handleAcpSessionNotification,
 } from '../chatNotifications';
+import { acpChatSessionController } from '../chatSessionController';
 import type { AcpChatSessionSnapshot } from '../chatSessionStore';
 import { acpChatSessionActions, acpChatSessionStore } from '../chatSessionStore';
+import { dismissAcpElicitationRequest } from '../elicitationRequests';
 import { subscribeToLiveVoiceInteractionEnded } from '../liveVoiceNotifications';
+import {
+  cancelAcpPermissionRequestsForSession,
+  dismissAcpPermissionRequest,
+} from '../permissionRequests';
 
 vi.mock('../chatSessionStore', () => ({
   acpChatSessionStore: {
@@ -19,7 +25,22 @@ vi.mock('../chatSessionStore', () => ({
   acpChatSessionActions: {
     applyAcpSessionNotification: vi.fn(),
     applyAcpGooseSessionNotification: vi.fn(),
+    restartSessionReplay: vi.fn(),
   },
+}));
+
+vi.mock('../chatSessionController', () => ({
+  acpChatSessionController: { restoreSession: vi.fn() },
+}));
+
+vi.mock('../permissionRequests', () => ({
+  cancelAcpPermissionRequestsForSession: vi.fn(),
+  dismissAcpPermissionRequest: vi.fn(),
+}));
+
+vi.mock('../elicitationRequests', () => ({
+  cancelAcpElicitationRequestsForSession: vi.fn(),
+  dismissAcpElicitationRequest: vi.fn(),
 }));
 
 vi.mock('../../utils/platform_events', () => ({
@@ -212,5 +233,47 @@ describe('handleAcpSessionNotification', () => {
     });
     expect(acpChatSessionActions.applyAcpGooseSessionNotification).not.toHaveBeenCalled();
     unsubscribe();
+  });
+
+  describe('about what other clients did', () => {
+    const news = (goose: Record<string, unknown>): SessionNotification => ({
+      sessionId: SESSION_ID,
+      update: { sessionUpdate: 'session_info_update', _meta: { goose } },
+    });
+
+    it('passes on that the list changed', async () => {
+      const listener = vi.fn();
+      window.addEventListener(AppEvents.SESSION_LIST_CHANGED, listener);
+      await handleAcpSessionNotification(news({ listChanged: true }));
+      window.removeEventListener(AppEvents.SESSION_LIST_CHANGED, listener);
+      expect(listener).toHaveBeenCalledOnce();
+      expect(acpChatSessionActions.applyAcpSessionNotification).not.toHaveBeenCalled();
+    });
+
+    it('loads a changed chat again only if it is open here', async () => {
+      await handleAcpSessionNotification(news({ historyChanged: true }));
+      expect(acpChatSessionController.restoreSession).not.toHaveBeenCalled();
+      vi.mocked(acpChatSessionStore.getSnapshot).mockReturnValueOnce(snapshotWithName('Open'));
+      await handleAcpSessionNotification(news({ historyChanged: true }));
+      expect(acpChatSessionController.restoreSession).toHaveBeenCalledWith(SESSION_ID);
+    });
+
+    it('takes away a question answered elsewhere', async () => {
+      await handleAcpSessionNotification(news({ answeredQuestion: 'tool-1' }));
+      expect(dismissAcpPermissionRequest).toHaveBeenCalledWith(SESSION_ID, 'tool-1');
+      expect(dismissAcpElicitationRequest).toHaveBeenCalledWith(SESSION_ID, 'tool-1');
+    });
+
+    it('takes away open questions once a run from elsewhere ends', async () => {
+      await handleAcpSessionNotification(news({ activeRunId: 'run-1' }));
+      expect(cancelAcpPermissionRequestsForSession).not.toHaveBeenCalled();
+      await handleAcpSessionNotification(news({ activeRunId: null }));
+      expect(cancelAcpPermissionRequestsForSession).toHaveBeenCalledWith(SESSION_ID);
+    });
+
+    it('keeps no state for a renamed chat that is not open here', async () => {
+      await handleAcpSessionNotification(sessionInfoUpdate('Elsewhere'));
+      expect(acpChatSessionActions.applyAcpSessionNotification).not.toHaveBeenCalled();
+    });
   });
 });

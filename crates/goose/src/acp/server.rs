@@ -14,6 +14,7 @@ use crate::agents::extension::{Envs, PLATFORM_EXTENSIONS};
 use crate::agents::extension_config::hold_client_secret;
 use crate::agents::extension_manager::client_context;
 use crate::agents::provider_manager::Backend;
+use crate::agents::session_news::SessionNews;
 use crate::agents::state_machine::{
     has_unapplied_tool_confirmation_response, pending_tool_confirmations,
 };
@@ -129,6 +130,7 @@ mod providers;
 mod recipe;
 mod resources;
 mod schedule;
+mod shared_sessions;
 mod slash_commands;
 mod sources;
 mod tool_calls;
@@ -313,6 +315,9 @@ impl Drop for RunEnd {
             self.services.discard_pending_steers(&self.session_id);
         }
         self.output.finish();
+        self.services.runtime.news.tell(SessionNews::ListChanged {
+            session_id: self.session_id.clone(),
+        });
     }
 }
 
@@ -385,6 +390,8 @@ static NEXT_CONNECTION_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 
 pub struct AcpConnection {
     live_voice: Arc<LiveVoiceService>,
+    open_sessions: std::sync::Mutex<HashMap<String, shared_sessions::OpenSession>>,
+    listening: std::sync::OnceLock<()>,
     closed_session_ids: Arc<Mutex<HashSet<String>>>,
     pending_providers: Mutex<HashMap<String, String>>,
     config_locks: Mutex<HashMap<String, std::sync::Weak<Mutex<()>>>>,
@@ -397,6 +404,8 @@ pub struct AcpConnection {
     client_supports_goose_custom_notifications: OnceCell<bool>,
     client_supports_recipe_param_requests: OnceCell<bool>,
     client_requests_tool_call_label_enrichment: OnceCell<bool>,
+    client_wants_list_changes: OnceCell<bool>,
+    client_project_folder: OnceCell<PathBuf>,
     client_cx: OnceCell<ConnectionTo<Client>>,
     session_name_update_tx:
         std::sync::OnceLock<mpsc::UnboundedSender<crate::session::SessionNameUpdate>>,
@@ -412,6 +421,10 @@ pub struct AcpConnection {
 
 impl Drop for AcpConnection {
     fn drop(&mut self) {
+        self.services
+            .runtime
+            .news
+            .stop_listening(self.connection_id);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             let services = Arc::clone(&self.services);
             let connection_id = self.connection_id;
@@ -494,30 +507,34 @@ fn agent_capabilities_meta() -> Option<Meta> {
     Some(meta)
 }
 
+fn session_name_notification(update: &crate::session::SessionNameUpdate) -> SessionNotification {
+    let mut meta = serde_json::Map::new();
+    meta.insert(
+        "messageCount".to_string(),
+        serde_json::Value::Number(update.message_count.into()),
+    );
+    meta.insert(
+        "userSetName".to_string(),
+        serde_json::Value::Bool(update.user_set_name),
+    );
+    SessionNotification::new(
+        SessionId::new(update.session_id.clone()),
+        SessionUpdate::SessionInfoUpdate(
+            SessionInfoUpdate::new()
+                .title(update.name.clone())
+                .updated_at(update.updated_at.to_rfc3339())
+                .meta(meta),
+        ),
+    )
+}
+
 fn spawn_session_name_update_notifier(
     cx: ConnectionTo<Client>,
 ) -> tokio::sync::mpsc::UnboundedSender<crate::session::SessionNameUpdate> {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<crate::session::SessionNameUpdate>();
     tokio::spawn(async move {
         while let Some(update) = rx.recv().await {
-            let mut meta = serde_json::Map::new();
-            meta.insert(
-                "messageCount".to_string(),
-                serde_json::Value::Number(update.message_count.into()),
-            );
-            meta.insert(
-                "userSetName".to_string(),
-                serde_json::Value::Bool(update.user_set_name),
-            );
-            let notification = SessionNotification::new(
-                SessionId::new(update.session_id.clone()),
-                SessionUpdate::SessionInfoUpdate(
-                    SessionInfoUpdate::new()
-                        .title(update.name)
-                        .updated_at(update.updated_at.to_rfc3339())
-                        .meta(meta),
-                ),
-            );
+            let notification = session_name_notification(&update);
             if let Err(error) = cx.send_notification(notification) {
                 warn!(
                     session_id = %update.session_id,
@@ -552,6 +569,11 @@ struct GooseClientCapabilities {
     recipe_parameter_requests: Option<bool>,
     #[serde(rename = "toolCallLabelEnrichment", default)]
     tool_call_label_enrichment: Option<bool>,
+    #[serde(rename = "sessionListChanges", default)]
+    session_list_changes: bool,
+    /// Clients of one server can work in different projects.
+    #[serde(rename = "projectFolder", default)]
+    project_folder: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1105,6 +1127,10 @@ impl AcpConnection {
             client_supports_goose_custom_notifications: OnceCell::new(),
             client_supports_recipe_param_requests: OnceCell::new(),
             client_requests_tool_call_label_enrichment: OnceCell::new(),
+            client_wants_list_changes: OnceCell::new(),
+            client_project_folder: OnceCell::new(),
+            open_sessions: std::sync::Mutex::default(),
+            listening: std::sync::OnceLock::new(),
             client_cx: OnceCell::new(),
             session_name_update_tx: std::sync::OnceLock::new(),
             thinking_effort_update_tx,
@@ -1170,16 +1196,21 @@ impl AcpConnection {
         });
     }
 
-    fn session_attachment(&self, cx: &ConnectionTo<Client>) -> Attachment {
+    fn session_attachment(&self, cx: &ConnectionTo<Client>, session_id: &str) -> Attachment {
         let session_names = (!self.services.disable_session_naming).then(|| {
             self.session_name_update_tx
                 .get_or_init(|| spawn_session_name_update_notifier(cx.clone()))
                 .clone()
         });
-        let client = client_context(
-            &self.services.goose_platform,
-            self.client_mcp_host_info.get().cloned(),
-        );
+        let host_info = self.client_mcp_host_info.get();
+        // A client that can't show extensions' own interfaces must not restart them without
+        // those for one that can.
+        let shared_client = (self.keep_runs
+            && !host_info.is_some_and(|host| host.explicit_extensions))
+        .then(|| self.services.runtime.latest_client(session_id))
+        .flatten();
+        let client = shared_client
+            .unwrap_or_else(|| client_context(&self.services.goose_platform, host_info.cloned()));
         Attachment {
             client,
             session_names,
@@ -1189,7 +1220,11 @@ impl AcpConnection {
     /// Points the session's name updates and extension starts at this connection.
     async fn attach_session(&self, cx: &ConnectionTo<Client>, session_id: &str) {
         self.services
-            .attach_session(session_id, self.connection_id, self.session_attachment(cx))
+            .attach_session(
+                session_id,
+                self.connection_id,
+                self.session_attachment(cx, session_id),
+            )
             .await;
     }
 
@@ -1655,6 +1690,16 @@ impl AcpConnection {
         request: PendingToolPermission,
         target: SessionTarget,
     ) -> Result<(), agent_client_protocol::Error> {
+        let output = self
+            .runs()
+            .agent_run_output(&target.session_id)
+            .filter(|_| self.keep_runs);
+        if output
+            .as_ref()
+            .is_some_and(|output| output.is_answered(&request.request_id))
+        {
+            return Ok(());
+        }
         let cx = cx.clone();
         let session_id = session_id.clone();
 
@@ -1697,6 +1742,16 @@ impl AcpConnection {
                         Permission::Cancel
                     }
                 };
+                if let Some(output) = &output {
+                    if !output.accept_answer(&request_id) {
+                        return Ok(());
+                    }
+                    output.forget_question(&request_id);
+                    services.runtime.news.tell(SessionNews::Answered {
+                        session_id: target.session_id.clone(),
+                        question_id: request_id.clone(),
+                    });
+                }
 
                 if let Err(error) = services
                     .submit_tool_confirmation(&target.session_id, &request_id, permission)
@@ -1711,10 +1766,6 @@ impl AcpConnection {
                     if let Some(cancel_token) = target.cancel_token {
                         cancel_token.cancel();
                     }
-                } else if let Some(output) =
-                    services.runtime.runs.agent_run_output(&target.session_id)
-                {
-                    output.forget_question(&request_id);
                 }
                 Ok(())
             })?;
@@ -1913,6 +1964,16 @@ impl AcpConnection {
         let _ = self
             .client_requests_tool_call_label_enrichment
             .set(client_requests_tool_call_label_enrichment);
+        if let Some(folder) = goose_client_capabilities
+            .as_ref()
+            .and_then(|goose| goose.project_folder.clone())
+            .filter(|folder| folder.is_absolute())
+        {
+            let _ = self.client_project_folder.set(folder);
+        }
+        let _ = self
+            .client_wants_list_changes
+            .set(goose_client_capabilities.is_some_and(|goose| goose.session_list_changes));
         let _ = self
             .client_supports_acp_elicitation
             .set(elicitation::client_supports_form_elicitation(&args));
@@ -2002,7 +2063,7 @@ impl AcpConnection {
             .start_prompt_run(
                 session_id,
                 self.connection_id,
-                self.session_attachment(cx),
+                self.session_attachment(cx, session_id),
                 run_id,
                 cancel_token,
             )
@@ -2018,6 +2079,7 @@ impl AcpConnection {
                     .data("session already has an active Live run"),
                 StartRunError::LiveVoiceInteractionMissing => unreachable!("prompt runs do not require Live"),
             })?;
+        self.mark_current(session_id);
         Ok(())
     }
 
@@ -2033,9 +2095,9 @@ impl AcpConnection {
 
     /// Whether the run is over for this connection. A kept run that is still going when
     /// its connection stops watching is not.
-    async fn stop_watching(&self, session_id: &str, run_id: &str, failed: bool) -> bool {
+    async fn stop_watching(&self, session_id: &str, run_id: &str) -> bool {
         let still_running = self.runs().agent_run_id(session_id).as_deref() == Some(run_id);
-        if self.keep_runs && failed && still_running {
+        if self.keep_runs && still_running {
             return false;
         }
         self.clear_active_run(session_id, run_id).await;
@@ -2043,7 +2105,7 @@ impl AcpConnection {
     }
 
     /// Gives the turn its own task, so that it can outlive this connection.
-    fn spawn_run(
+    async fn spawn_run(
         &self,
         guard: ActiveRunDropGuard,
         start: RunStart,
@@ -2053,7 +2115,20 @@ impl AcpConnection {
             .runs()
             .agent_run_output(&guard.session_id)
             .unwrap_or_default();
-        let events = output.begin();
+        if self.keep_runs {
+            mark_all_saved(&self.services, &guard.session_id, &output).await;
+        }
+        let prompt = match &start {
+            RunStart::Prompt(message) => Some(message.clone()),
+            RunStart::Resume => None,
+        };
+        let events = output.begin(self.connection_id, prompt.as_deref().cloned());
+        self.tell(SessionNews::RunStarted {
+            connection: self.connection_id,
+            session_id: guard.session_id.clone(),
+            run_id: guard.run_id.clone(),
+            prompt,
+        });
         let end = RunEnd {
             services: Arc::clone(&self.services),
             session_id: guard.session_id.clone(),
@@ -2074,9 +2149,6 @@ impl AcpConnection {
         let run = async move {
             let _end = end;
             let _ = may_start.await;
-            if keep_runs {
-                mark_all_saved(&services, &session_id, &output).await;
-            }
             let stream = match start {
                 RunStart::Prompt(message) => services
                     .reply(*message, session_config, Some(cancel_token))
@@ -2429,6 +2501,8 @@ impl AcpConnection {
                     }
                 }
                 Err(error) => {
+                    // The run is over only once its stream ends.
+                    while stream.next().await.is_some() {}
                     return Err(agent_client_protocol::Error::internal_error()
                         .data(format!("Error in agent response stream: {error}")));
                 }
@@ -2513,22 +2587,25 @@ impl AcpConnection {
             return Ok(PromptResponse::new(StopReason::Cancelled));
         }
 
-        let user_message = Self::convert_acp_prompt_to_message(&args.prompt);
+        let user_message =
+            Self::convert_acp_prompt_to_message(&args.prompt).with_generated_id_if_missing();
         // Without a valid client traceparent, start a new trace instead of adopting the
         // ambient span, which every prompt on the connection shares. The client's trace
         // context must stay attached while the turn's spans and tool calls are polled.
         #[cfg(feature = "otel")]
         let trace_cx =
             crate::otel::trace_context::extract_from_meta(args.meta.as_ref()).unwrap_or_default();
-        let run = self.spawn_run(
-            run_guard,
-            RunStart::Prompt(Box::new(user_message)),
-            #[cfg(feature = "otel")]
-            trace_cx.clone(),
-        );
+        let run = self
+            .spawn_run(
+                run_guard,
+                RunStart::Prompt(Box::new(user_message)),
+                #[cfg(feature = "otel")]
+                trace_cx.clone(),
+            )
+            .await;
 
         if let Err(error) = Self::send_active_run_update(cx, &args.session_id, Some(&run_id)) {
-            self.stop_watching(&session_id, &run_id, true).await;
+            self.stop_watching(&session_id, &run_id).await;
             return Err(error);
         }
 
@@ -2536,7 +2613,7 @@ impl AcpConnection {
             .send_local_inference_progress_update(cx, &args.session_id, &session_id)
             .await
         {
-            self.stop_watching(&session_id, &run_id, true).await;
+            self.stop_watching(&session_id, &run_id).await;
             let _ = Self::send_active_run_update(cx, &args.session_id, None);
             return Err(error);
         }
@@ -2561,8 +2638,7 @@ impl AcpConnection {
         #[cfg(feature = "otel")]
         let forward = opentelemetry::context::FutureExt::with_context(forward, trace_cx);
         let stream_result = forward.await;
-        let failed = stream_result.is_err();
-        if self.stop_watching(&session_id, &run_id, failed).await {
+        if self.stop_watching(&session_id, &run_id).await {
             Self::send_active_run_update(cx, &args.session_id, None)?;
         }
         let usage_result = self
@@ -2860,6 +2936,7 @@ impl AcpConnection {
             .lock()
             .await
             .insert(session_id.to_string());
+        self.open_sessions().remove(session_id);
 
         if self
             .services

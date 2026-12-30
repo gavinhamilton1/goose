@@ -466,7 +466,7 @@ impl HookManager {
         }
 
         if total > 0 {
-            info!(
+            debug!(
                 rule_count = total,
                 events = ?rules.keys().map(|e| e.name()).collect::<Vec<_>>(),
                 "Loaded plugin hooks",

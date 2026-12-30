@@ -147,6 +147,7 @@ impl StateMachineServices {
                 CancellationToken::new(),
                 self.runtime.steer_queue(session_id),
                 tool_snapshot,
+                self.hooks_in(&session.working_dir),
             )
             .await?;
         let input = machine

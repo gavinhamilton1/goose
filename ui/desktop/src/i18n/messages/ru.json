@@ -3306,7 +3306,7 @@
     "defaultMessage": "Сопряжённые телефоны"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Телефоны видят только чаты, начатые на телефонах, но не ваши чаты здесь."
+    "defaultMessage": "На сопряжённых телефонах видны те же чаты, что и в этом приложении. С них можно читать и продолжать любой чат."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "QR-код для сопряжения"

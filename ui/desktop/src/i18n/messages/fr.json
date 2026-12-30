@@ -3306,7 +3306,7 @@
     "defaultMessage": "Téléphones associés"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Les téléphones ne voient que les discussions démarrées sur des téléphones, pas celles d’ici."
+    "defaultMessage": "Les téléphones associés affichent les mêmes discussions que cette application. Ils peuvent toutes les lire et les poursuivre."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Code QR d’association"

@@ -1,6 +1,7 @@
 use super::message_meta::{
     content_chunk_for_message, merge_message_meta, populate_output_token_limit_content,
 };
+use super::shared_sessions::OpenSession;
 use super::tool_calls::conversion::{
     build_initial_tool_call_with_message_meta, tool_call_update_fields_from_response,
     tool_response_meta,
@@ -51,6 +52,30 @@ fn send_replay_content_chunk(
         Role::Assistant => SessionUpdate::AgentMessageChunk(chunk),
     };
     cx.send_notification(SessionNotification::new(session_id.clone(), update))
+}
+
+/// Shows the client something the user said that it doesn't know about.
+pub(super) fn replay_message(
+    cx: &ConnectionTo<Client>,
+    session_id: &SessionId,
+    message: &Message,
+) -> std::result::Result<(), agent_client_protocol::Error> {
+    if !message.is_user_visible() {
+        return Ok(());
+    }
+    let message = message.user_visible_content();
+    for content in &message.content {
+        let content = match content {
+            MessageContent::Text(text) => ContentBlock::Text(TextContent::new(text.text.clone())),
+            MessageContent::Image(image) => ContentBlock::Image(ImageContent::new(
+                image.data.clone(),
+                image.mime_type.clone(),
+            )),
+            _ => continue,
+        };
+        send_replay_content_chunk(cx, session_id, &message, content)?;
+    }
+    Ok(())
 }
 
 fn build_replayed_tool_call(
@@ -220,14 +245,14 @@ fn replay_conversation_to_client(
     Ok(skipped)
 }
 
-struct WatchedRun {
-    run_id: String,
-    cancel_token: CancellationToken,
-    stream: RunEvents,
-    task: Option<RunTask>,
+pub(super) struct WatchedRun {
+    pub(super) run_id: String,
+    pub(super) cancel_token: CancellationToken,
+    pub(super) stream: RunEvents,
+    pub(super) task: Option<RunTask>,
 }
 
-fn tool_requests_in(conversation: &Conversation) -> HashMap<String, ToolRequest> {
+pub(super) fn tool_requests_in(conversation: &Conversation) -> HashMap<String, ToolRequest> {
     conversation
         .messages()
         .iter()
@@ -240,14 +265,15 @@ fn tool_requests_in(conversation: &Conversation) -> HashMap<String, ToolRequest>
 }
 
 impl AcpConnection {
-    /// The session's kept run, when its connection was lost and nobody watches it now.
+    /// The session's kept run, if one is going.
     fn pick_up_run(&self, session_id: &str) -> Option<(PickedUpRun, String, CancellationToken)> {
         if !self.keep_runs {
             return None;
         }
         let runs = self.runs();
         Some((
-            runs.agent_run_output(session_id)?.watch()?,
+            runs.agent_run_output(session_id)?
+                .watch(self.connection_id)?,
             runs.agent_run_id(session_id)?,
             runs.agent_cancel_token(session_id)?,
         ))
@@ -265,44 +291,70 @@ impl AcpConnection {
         let task_cx = cx.clone();
         let session_id = session_id.to_string();
         cx.spawn(async move {
-            let _task = run.task;
-            let acp_session_id = SessionId::new(session_id.clone());
-            let result = connection
-                .forward_agent_stream(
-                    &task_cx,
-                    &acp_session_id,
-                    &session_id,
-                    &run.cancel_token,
-                    run.stream,
-                    tool_requests,
-                )
+            connection
+                .watch_run(&task_cx, &session_id, run, tool_requests, false)
                 .await;
-            if let Err(error) = connection
-                .send_session_usage_updates(&task_cx, &acp_session_id, &session_id, &mut None)
-                .await
-            {
-                warn!(
-                    session_id,
-                    ?error,
-                    "Failed to update usage after resumed ACP turn"
-                );
-            }
-            if connection
-                .stop_watching(&session_id, &run.run_id, result.is_err())
-                .await
-            {
-                if let Err(error) = Self::send_active_run_update(&task_cx, &acp_session_id, None) {
-                    warn!(session_id, ?error, "Failed to clear resumed ACP run status");
-                }
-            }
-            if let Err(error) = result {
-                warn!(session_id, ?error, "Resumed ACP state-machine turn failed");
-            }
             Ok(())
         })
     }
 
-    fn resend_pending_tool_permissions(
+    /// `reload_replaced_history` is for a client that has to be told when the run rewrote
+    /// the conversation, as `/clear` does.
+    pub(super) async fn watch_run(
+        &self,
+        cx: &ConnectionTo<Client>,
+        session_id: &str,
+        run: WatchedRun,
+        tool_requests: HashMap<String, ToolRequest>,
+        reload_replaced_history: bool,
+    ) {
+        let _task = run.task;
+        let acp_session_id = SessionId::new(session_id.to_string());
+        let replaced = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stream = run.stream.inspect({
+            let replaced = Arc::clone(&replaced);
+            move |event| {
+                if matches!(event, Ok(crate::agents::AgentEvent::HistoryReplaced(_))) {
+                    replaced.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        });
+        let result = self
+            .forward_agent_stream(
+                cx,
+                &acp_session_id,
+                session_id,
+                &run.cancel_token,
+                stream.boxed(),
+                tool_requests,
+            )
+            .await;
+        if let Err(error) = self
+            .send_session_usage_updates(cx, &acp_session_id, session_id, &mut None)
+            .await
+        {
+            warn!(
+                session_id,
+                ?error,
+                "Failed to update usage after a watched ACP turn"
+            );
+        }
+        if self.stop_watching(session_id, &run.run_id).await {
+            if let Err(error) = Self::send_active_run_update(cx, &acp_session_id, None) {
+                warn!(session_id, ?error, "Failed to clear watched ACP run status");
+            }
+            if reload_replaced_history && replaced.load(std::sync::atomic::Ordering::Relaxed) {
+                if let Err(error) = self.mark_outdated(cx, session_id) {
+                    warn!(session_id, ?error, "Failed to ask for a session reload");
+                }
+            }
+        }
+        if let Err(error) = result {
+            warn!(session_id, ?error, "Watched ACP turn failed");
+        }
+    }
+
+    pub(super) fn resend_pending_tool_permissions(
         &self,
         cx: &ConnectionTo<Client>,
         session_id: &str,
@@ -361,6 +413,7 @@ impl AcpConnection {
                 #[cfg(feature = "otel")]
                 opentelemetry::Context::current(),
             )
+            .await
             .start()
             .await;
         let (run, stream) = match started {
@@ -417,34 +470,72 @@ impl AcpConnection {
         args: LoadSessionRequest,
     ) -> Result<LoadSessionResponse, agent_client_protocol::Error> {
         debug!(?args, "load session request");
+        let session_id = args.session_id.0.to_string();
+        let result = self.load_session(cx, args).await;
+        if result.is_err() {
+            self.open_sessions().remove(&session_id);
+        }
+        result
+    }
 
+    async fn load_session(
+        self: &Arc<Self>,
+        cx: &ConnectionTo<Client>,
+        args: LoadSessionRequest,
+    ) -> Result<LoadSessionResponse, agent_client_protocol::Error> {
         let session_id_str = args.session_id.0.to_string();
-
-        let picked_up = self.pick_up_run(&session_id_str);
-        let mut session = self
-            .services
-            .session_manager
-            .get_session(&session_id_str, true)
-            .await
-            .map_err(|_| {
-                agent_client_protocol::Error::resource_not_found(Some(session_id_str.clone()))
-                    .data(format!("Session not found: {}", session_id_str))
-            })?;
-
         let cwd = effective_session_cwd(self.session_cwd.as_deref(), &args.cwd);
-        validate_absolute_cwd(&cwd)?;
 
-        session = self
-            .prepare_session_for_activation(session, cwd, args.mcp_servers, true)
-            .await?;
+        // Again if another client starts a run meanwhile, which the replay would miss.
+        let (picked_up, mut session, replayed_from) = loop {
+            self.open_sessions().insert(
+                session_id_str.clone(),
+                OpenSession::Loading { outdated: false },
+            );
+            let picked_up = self.pick_up_run(&session_id_str);
+            let session = self
+                .services
+                .session_manager
+                .get_session(&session_id_str, true)
+                .await
+                .map_err(|_| {
+                    agent_client_protocol::Error::resource_not_found(Some(session_id_str.clone()))
+                        .data(format!("Session not found: {}", session_id_str))
+                })?;
+            validate_absolute_cwd(&cwd)?;
+            let session = self
+                .prepare_session_for_activation(
+                    session,
+                    cwd.clone(),
+                    args.mcp_servers.clone(),
+                    true,
+                )
+                .await?;
 
-        let replayed_from = replay_conversation_to_client(
-            cx,
-            &session,
-            self.supports_goose_custom_notifications(),
-            self.requests_tool_call_label_enrichment(),
-            replay_tail_from_meta(args.meta.as_ref()),
-        )?;
+            // Held during the replay, so that nothing newer is sent in the middle of it.
+            let mut open = self.open_sessions();
+            if matches!(
+                open.get(&session_id_str),
+                Some(OpenSession::Loading { outdated: true })
+            ) {
+                continue;
+            }
+            self.announce_replay(cx, &session_id_str)?;
+            let replayed_from = replay_conversation_to_client(
+                cx,
+                &session,
+                self.supports_goose_custom_notifications(),
+                self.requests_tool_call_label_enrichment(),
+                replay_tail_from_meta(args.meta.as_ref()),
+            )?;
+            if let (Some((run, ..)), Some(conversation)) = (&picked_up, &session.conversation) {
+                if let Some(prompt) = run.prompt_missing_from(conversation) {
+                    replay_message(cx, &args.session_id, &prompt)?;
+                }
+            }
+            open.insert(session_id_str.clone(), OpenSession::Current);
+            break (picked_up, session, replayed_from);
+        };
         let pending_confirmations = session
             .conversation
             .as_ref()
@@ -519,8 +610,14 @@ impl AcpConnection {
                 Some(cancel_token),
             )?;
         } else if awaiting_confirmation && !is_subagent && !already_running && !runs_on_agent {
-            self.start_resumed_state_machine_turn(cx, &session_id_str, &pending_confirmations)
-                .await?;
+            let resumed = self
+                .start_resumed_state_machine_turn(cx, &session_id_str, &pending_confirmations)
+                .await;
+            // Another client that loaded it at the same moment may have resumed it first, and
+            // then this one follows that run.
+            if !self.keep_runs || self.runs().agent_run_id(&session_id_str).is_none() {
+                resumed?;
+            }
         }
 
         self.closed_session_ids.lock().await.remove(&session_id_str);

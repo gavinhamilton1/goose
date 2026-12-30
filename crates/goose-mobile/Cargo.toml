@@ -26,6 +26,7 @@ bindgen = ["uniffi/cli"]
 [dependencies]
 agent-client-protocol-schema.workspace = true
 anyhow.workspace = true
+chrono.workspace = true
 goose-remote = { version = "1.65.0", path = "../goose-remote" }
 serde.workspace = true
 serde_json.workspace = true

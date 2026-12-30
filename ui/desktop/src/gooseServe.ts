@@ -32,6 +32,8 @@ export interface StartGooseServeOptions extends FindGooseBinaryOptions {
   dir?: string;
   serverSecret: string;
   tls?: boolean;
+  /** Keep tasks running when a window goes away, for the others that show them. */
+  keepRuns?: boolean;
   env?: Record<string, string | undefined>;
   loginShellPath?: string | null;
   logger?: Logger;
@@ -321,6 +323,7 @@ export const startGooseServe = async ({
   dir,
   serverSecret,
   tls = false,
+  keepRuns = false,
   env: additionalEnv = {},
   loginShellPath,
   isPackaged,
@@ -362,6 +365,7 @@ export const startGooseServe = async ({
     '--platform',
     'desktop',
     '--enable-scheduler',
+    ...(keepRuns ? ['--keep-runs', '--stop-with-stdin'] : []),
     '--host',
     '127.0.0.1',
     '--port',
@@ -393,7 +397,8 @@ export const startGooseServe = async ({
     cwd: workingDir,
     windowsHide: true,
     shell: false as const,
-    stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
+    // goose stops when this closes, so its tasks can't outlive goose Desktop.
+    stdio: [keepRuns ? 'pipe' : 'ignore', 'pipe', 'pipe'] as ['pipe' | 'ignore', 'pipe', 'pipe'],
   };
 
   const gooseProcess = spawn(goosePath, args, spawnOptions);
@@ -457,6 +462,7 @@ export const startGooseServe = async ({
   };
 
   gooseProcess.stdout?.on('data', onStdoutData);
+  gooseProcess.stdin?.on('error', () => {});
 
   const onStderrData = (data: Buffer) => {
     const lines = data.toString().split('\n');

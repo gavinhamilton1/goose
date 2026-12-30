@@ -92,7 +92,8 @@ const i18n = defineMessages({
   },
   phonesDescription: {
     id: 'remoteAccessSection.phonesDescription',
-    defaultMessage: 'Phones see only the chats started on phones, not your chats here.',
+    defaultMessage:
+      'Paired phones show the same chats as this app. They can read and continue all of them.',
   },
   noPhones: {
     id: 'remoteAccessSection.noPhones',

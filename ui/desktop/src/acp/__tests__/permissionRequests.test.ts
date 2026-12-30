@@ -5,6 +5,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cancelAcpPermissionRequestsForSession,
+  dismissAcpPermissionRequest,
   requestAcpPermission,
   resolveAcpPermissionRequest,
 } from '../permissionRequests';
@@ -179,5 +180,19 @@ describe('ACP permission requests', () => {
       true
     );
     await expect(secondResponse).resolves.toMatchObject({ outcome: { outcome: 'selected' } });
+  });
+
+  it('takes away only the question that was answered elsewhere', async () => {
+    const answered = requestAcpPermission(permissionRequest('session-1', 'tool-1'));
+    const open = requestAcpPermission(permissionRequest('session-1', 'tool-2'));
+
+    dismissAcpPermissionRequest('session-1', 'tool-1');
+
+    await expect(answered).resolves.toEqual({ outcome: { outcome: 'cancelled' } });
+    expect(acpChatSessionActions.resolveUserInputRequest).toHaveBeenCalledWith(
+      'session-1',
+      'permission:tool-1'
+    );
+    await expectStillPending(open);
   });
 });

@@ -1,4 +1,5 @@
 import { AppEvents } from '../../constants/events';
+import { useSessionListChanges } from '../../hooks/useSessionListChanges';
 import React, { useEffect, useState, useRef, useCallback, useMemo, startTransition } from 'react';
 import { defineMessages, useIntl } from '../../i18n';
 import {
@@ -417,6 +418,9 @@ const SessionListView: React.FC<SessionListViewProps> = React.memo(({ onSelectSe
     },
     [loadRemainingSessionPages]
   );
+
+  const reloadSessions = useCallback(() => void loadSessions(), [loadSessions]);
+  useSessionListChanges(reloadSessions);
 
   const handleScroll = useCallback(
     (target: HTMLDivElement) => {

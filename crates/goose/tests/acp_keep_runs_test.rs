@@ -1,4 +1,4 @@
-//! A run goes on when its connection is lost, and the next client picks it up.
+//! A run goes on when its connection is lost, and every client with the session open sees it.
 
 #[allow(dead_code)]
 #[path = "acp_common_tests/mod.rs"]
@@ -100,6 +100,10 @@ impl Laptop {
     }
 
     async fn connect(&self) -> Phone {
+        self.connect_with(json!({})).await
+    }
+
+    async fn connect_with(&self, goose: Value) -> Phone {
         let (transport, server) = self.server.serve_client().await;
         let (to_goose, from_goose) = transport.into_parts();
         let mut phone = Phone {
@@ -112,7 +116,7 @@ impl Laptop {
         phone
             .call(
                 "initialize",
-                json!({"protocolVersion": 1, "clientCapabilities": {}}),
+                json!({"protocolVersion": 1, "clientCapabilities": {"_meta": {"goose": goose}}}),
             )
             .await;
         phone
@@ -494,7 +498,7 @@ fn the_next_client_can_stop_it() {
 }
 
 #[test]
-fn a_run_someone_is_watching_is_not_taken_over() {
+fn opening_a_chat_someone_is_watching_shows_the_run_to_both() {
     run_test(async {
         let laptop = Laptop::start(true).await;
         let reply = laptop.model.next_reply();
@@ -512,7 +516,249 @@ fn a_run_someone_is_watching_is_not_taken_over() {
 
         assert_eq!(done["result"]["stopReason"], "end_turn");
         assert_eq!(phone.reply(), "one two");
-        assert_eq!(other.reply(), "");
+        other.until_run_ends().await;
+        assert_eq!(other.reply(), "one two");
+        assert_eq!(other.count("user_message_chunk"), 1);
+    });
+}
+
+#[test]
+fn a_task_started_on_either_client_shows_on_both() {
+    run_test(async {
+        let laptop = Laptop::start(true).await;
+        let mut desktop = laptop.connect().await;
+        let chat = laptop.new_chat(&mut desktop).await;
+        let mut phone = laptop.connect().await;
+        phone.reopen(&chat, laptop.folder.path()).await;
+
+        for (asks, reads) in [(true, "from desktop"), (false, "from phone")] {
+            let (sender, watcher) = if asks {
+                (&mut desktop, &mut phone)
+            } else {
+                (&mut phone, &mut desktop)
+            };
+            let reply = laptop.model.next_reply();
+            sender.seen.clear();
+            watcher.seen.clear();
+            let prompt = sender.prompt(&chat, reads).await;
+            watcher
+                .until(|message| {
+                    let update = &message["params"]["update"];
+                    update["sessionUpdate"] == "user_message_chunk"
+                        && update["content"]["text"] == reads
+                })
+                .await;
+            reply.send(text("one ")).unwrap();
+            watcher.until_text("one ").await;
+            reply.send(text("two")).unwrap();
+            drop(reply);
+            watcher.until_run_ends().await;
+            sender.until(|message| message["id"] == prompt).await;
+            assert_eq!(watcher.reply(), "one two");
+            assert_eq!(sender.reply(), "one two");
+            assert_eq!(sender.count("user_message_chunk"), 0);
+        }
+    });
+}
+
+#[test]
+fn either_client_can_answer_and_only_the_first_answer_counts() {
+    run_test(async {
+        let laptop = Laptop::start(true).await;
+        let first = laptop.model.next_reply();
+        let second = laptop.model.next_reply();
+        let mut desktop = laptop.connect().await;
+        let chat = laptop.new_chat(&mut desktop).await;
+        let mut phone = laptop.connect().await;
+        phone.reopen(&chat, laptop.folder.path()).await;
+        let prompt = desktop.prompt(&chat, "make a file").await;
+        first.send(shell("touch made")).unwrap();
+        drop(first);
+        let on_desktop = desktop.until_asked().await;
+        let on_phone = phone.until_asked().await;
+
+        phone.answer(&on_phone, "allow_once").await;
+        let answered = desktop
+            .until(|message| {
+                message
+                    .pointer("/params/update/_meta/goose/answeredQuestion")
+                    .is_some()
+            })
+            .await;
+        assert_eq!(
+            answered["params"]["update"]["_meta"]["goose"]["answeredQuestion"],
+            on_desktop["params"]["toolCall"]["toolCallId"]
+        );
+        desktop.answer(&on_desktop, "reject_once").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        second.send(text("made it")).unwrap();
+        drop(second);
+        let done = desktop.until(|message| message["id"] == prompt).await;
+        phone.until_run_ends().await;
+
+        assert_eq!(done["result"]["stopReason"], "end_turn");
+        assert!(laptop.folder.path().join("made").exists());
+        assert_eq!(phone.reply(), "made it");
+    });
+}
+
+#[test]
+fn either_client_can_stop_a_task_and_the_other_sees_it_end() {
+    run_test(async {
+        let laptop = Laptop::start(true).await;
+        let reply = laptop.model.next_reply();
+        let mut desktop = laptop.connect().await;
+        let chat = laptop.new_chat(&mut desktop).await;
+        let mut phone = laptop.connect().await;
+        phone.reopen(&chat, laptop.folder.path()).await;
+        let prompt = desktop.prompt(&chat, "hello").await;
+        reply.send(text("one ")).unwrap();
+        phone.until_text("one ").await;
+        phone
+            .send(json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": chat}}))
+            .await;
+        phone.until_run_ends().await;
+        let done = desktop.until(|message| message["id"] == prompt).await;
+        assert_eq!(done["result"]["stopReason"], "cancelled");
+    });
+}
+
+#[test]
+fn opening_a_chat_just_as_a_task_starts_misses_and_repeats_nothing() {
+    run_test(async {
+        for round in 0..25 {
+            let laptop = Laptop::start(true).await;
+            let reply = laptop.model.next_reply();
+            let mut desktop = laptop.connect().await;
+            let chat = laptop.new_chat(&mut desktop).await;
+            let mut phone = laptop.connect().await;
+            desktop.prompt(&chat, "hello").await;
+            tokio::time::sleep(Duration::from_micros(round * 400)).await;
+            reply.send(text("one ")).unwrap();
+            phone.reopen(&chat, laptop.folder.path()).await;
+            reply.send(text("two")).unwrap();
+            drop(reply);
+            phone.until_run_ends().await;
+
+            let starts_afresh = phone.seen.iter().rposition(|message| {
+                message.pointer("/params/update/_meta/goose/replayStarted") == Some(&json!(true))
+            });
+            phone.seen.drain(..starts_afresh.unwrap());
+            assert_eq!(
+                phone.reply(),
+                "one two",
+                "round {round}\n{}",
+                phone.summary()
+            );
+            assert_eq!(
+                phone.count("user_message_chunk"),
+                1,
+                "round {round}\n{}",
+                phone.summary()
+            );
+        }
+    });
+}
+
+fn hears<'a>(chat: &'a str, key: &'a str) -> impl Fn(&Value) -> bool + 'a {
+    move |message| {
+        message["params"]["sessionId"] == chat
+            && message["params"]["update"]["_meta"]["goose"][key] == true
+    }
+}
+
+#[test]
+fn a_client_that_asks_hears_about_chats_it_does_not_have_open() {
+    run_test(async {
+        let laptop = Laptop::start(true).await;
+        let mut desktop = laptop
+            .connect_with(json!({"customNotifications": true, "sessionListChanges": true}))
+            .await;
+        let mut quiet = laptop.connect().await;
+        let mut phone = laptop.connect().await;
+        let chat = laptop.new_chat(&mut phone).await;
+        let reply = laptop.model.next_reply();
+        reply.send(text("done")).unwrap();
+        drop(reply);
+        phone.prompt(&chat, "hello").await;
+        desktop.until(hears(&chat, "listChanged")).await;
+        laptop.until_idle(&chat).await;
+
+        phone
+            .call(
+                "_goose/unstable/session/rename",
+                json!({"sessionId": chat, "title": "Renamed"}),
+            )
+            .await;
+        desktop
+            .until(|message| message["params"]["update"]["title"] == "Renamed")
+            .await;
+        desktop.seen.clear();
+        phone
+            .call("session/delete", json!({"sessionId": chat}))
+            .await;
+        desktop.until(hears(&chat, "listChanged")).await;
+        assert_eq!(desktop.reply(), "");
+
+        quiet.call("session/list", json!({})).await;
+        assert!(
+            !quiet.summary().contains("listChanged"),
+            "{}",
+            quiet.summary()
+        );
+    });
+}
+
+#[test]
+fn a_client_is_told_to_reload_when_another_one_edits_the_history() {
+    run_test(async {
+        let laptop = Laptop::start(true).await;
+        let reply = laptop.model.next_reply();
+        reply.send(text("done")).unwrap();
+        drop(reply);
+        let mut desktop = laptop.connect().await;
+        let chat = laptop.new_chat(&mut desktop).await;
+        let prompt = desktop.prompt(&chat, "hello").await;
+        desktop.until(|message| message["id"] == prompt).await;
+        let mut phone = laptop.connect().await;
+        phone.reopen(&chat, laptop.folder.path()).await;
+
+        desktop
+            .call(
+                "_goose/unstable/session/conversation/truncate",
+                json!({"sessionId": chat, "truncateFrom": 0}),
+            )
+            .await;
+        phone.until(hears(&chat, "historyChanged")).await;
+        phone.seen.clear();
+        phone.reopen(&chat, laptop.folder.path()).await;
+        assert_eq!(phone.reply(), "");
+    });
+}
+
+#[test]
+fn each_client_sees_its_own_projects_recipes() {
+    run_test(async {
+        let laptop = Laptop::start(true).await;
+        for name in ["first", "second"] {
+            let recipes = laptop.folder.path().join(name).join(".goose/recipes");
+            std::fs::create_dir_all(&recipes).unwrap();
+            let recipe = json!({"title": name, "description": name, "prompt": "hi"});
+            std::fs::write(recipes.join("mine.json"), recipe.to_string()).unwrap();
+        }
+        for (name, other) in [("first", "second"), ("second", "first")] {
+            let folder = laptop.folder.path().join(name);
+            let mut window = laptop.connect_with(json!({"projectFolder": folder})).await;
+            let recipes = window
+                .call("_goose/unstable/recipes/list", json!({}))
+                .await
+                .to_string();
+            assert!(
+                recipes.contains(&format!("{name}/.goose/recipes/mine.json")),
+                "{recipes}"
+            );
+            assert!(!recipes.contains(&format!("{other}/.goose/recipes/mine.json")));
+        }
     });
 }
 

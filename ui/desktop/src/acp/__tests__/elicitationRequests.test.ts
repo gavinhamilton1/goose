@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ACP_ELICITATION_TIMEOUT_SECONDS,
   cancelAcpElicitationRequestsForSession,
+  dismissAcpElicitationRequest,
   requestAcpElicitation,
   resolveAcpElicitationRequest,
 } from '../elicitationRequests';
@@ -199,5 +200,17 @@ describe('ACP elicitation requests', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('takes away only the question that was answered elsewhere', async () => {
+    const ask = (questionId: string) =>
+      requestAcpElicitation({ ...formRequest('session-1'), _meta: { goose: { questionId } } });
+    const answered = ask('question-1');
+    const open = ask('question-2');
+
+    dismissAcpElicitationRequest('session-1', 'question-1');
+
+    await expect(answered).resolves.toEqual({ action: 'cancel' });
+    await expectStillPending(open);
   });
 });

@@ -3306,7 +3306,7 @@
     "defaultMessage": "Teléfonos vinculados"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Los teléfonos solo ven los chats iniciados en teléfonos, no los que tienes aquí."
+    "defaultMessage": "Los teléfonos vinculados muestran los mismos chats que esta aplicación. Pueden leerlos y continuarlos todos."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "Código QR de vinculación"

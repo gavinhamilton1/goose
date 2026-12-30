@@ -849,4 +849,66 @@ describe('useAcpChatSessionSnapshot', () => {
 
     expect(result.current?.messages).toEqual([nextMessage]);
   });
+
+  describe('with other clients', () => {
+    const runUpdate = (sessionId: string, activeRunId: string | null): SessionNotification => ({
+      sessionId,
+      update: { sessionUpdate: 'session_info_update', _meta: { goose: { activeRunId } } },
+    });
+    const state = (id: string) => acpChatSessionStore.getSnapshot(id)?.chatState;
+
+    it('shows a run that another client started until it ends', () => {
+      const id = 'followed';
+      acpChatSessionActions.startSessionLoad(id);
+      acpChatSessionActions.finishSessionLoad(id, session(id));
+
+      acpChatSessionActions.applyAcpSessionNotification(runUpdate(id, 'run-1'));
+      expect(state(id)).toBe(ChatState.Streaming);
+
+      acpChatSessionActions.applyPermissionRequest(permissionRequest(id));
+      expect(state(id)).toBe(ChatState.WaitingForUserInput);
+      acpChatSessionActions.resolveUserInputRequest(id, acpPermissionUserInputRequestId('tool-1'));
+      expect(state(id)).toBe(ChatState.Streaming);
+
+      acpChatSessionActions.applyAcpSessionNotification(runUpdate(id, null));
+      expect(state(id)).toBe(ChatState.Idle);
+      acpChatSessionActions.deleteSnapshot(id);
+    });
+
+    it('picks up a run that is going when the chat is opened', () => {
+      const id = 'opened';
+      acpChatSessionActions.startSessionLoad(id);
+      acpChatSessionActions.applyAcpSessionNotification(runUpdate(id, 'run-1'));
+      expect(state(id)).toBe(ChatState.LoadingConversation);
+      acpChatSessionActions.finishSessionLoad(id, session(id));
+      expect(state(id)).toBe(ChatState.Streaming);
+      acpChatSessionActions.deleteSnapshot(id);
+    });
+
+    it('keeps nothing that came before a restarted replay', () => {
+      const id = 'restarted';
+      acpChatSessionActions.startSessionLoad(id);
+      acpChatSessionActions.applyAcpSessionNotification(
+        agentMessageChunkNotification(id, 'm-1', 'early')
+      );
+      acpChatSessionActions.restartSessionReplay(id);
+      acpChatSessionActions.applyAcpSessionNotification(
+        agentMessageChunkNotification(id, 'm-1', 'whole')
+      );
+      acpChatSessionActions.finishSessionLoad(id, session(id));
+      const messages = acpChatSessionStore.getSnapshot(id)?.messages;
+      expect(messages?.map(({ content }) => content)).toEqual([[{ type: 'text', text: 'whole' }]]);
+      acpChatSessionActions.deleteSnapshot(id);
+    });
+
+    it('forgets the chats that are no longer shown', () => {
+      for (const id of ['shown', 'hidden']) {
+        acpChatSessionActions.setSessionMetadata(id, session(id));
+      }
+      acpChatSessionActions.retainSnapshots(['shown']);
+      expect(acpChatSessionStore.getSnapshot('shown')).toBeDefined();
+      expect(acpChatSessionStore.getSnapshot('hidden')).toBeUndefined();
+      acpChatSessionActions.deleteSnapshot('shown');
+    });
+  });
 });

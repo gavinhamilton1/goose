@@ -3306,7 +3306,7 @@
     "defaultMessage": "已配對的手機"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "手機只能看到在手機上開始的聊天，看不到你在這裡的聊天。"
+    "defaultMessage": "已配對的手機會顯示與此應用程式相同的聊天，並且可以閱讀和繼續所有聊天。"
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "配對 QR Code"

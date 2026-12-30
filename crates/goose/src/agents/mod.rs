@@ -20,6 +20,7 @@ mod run_output;
 mod schedule_tool;
 mod services;
 mod session_hooks;
+pub(crate) mod session_news;
 mod session_runtime;
 pub mod state_machine;
 mod state_machine_builder;

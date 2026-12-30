@@ -936,6 +936,12 @@ enum Command {
         )]
         keep_runs: bool,
 
+        #[arg(
+            long,
+            help = "Stop when standard input closes, so goose never outlives the app that started it"
+        )]
+        stop_with_stdin: bool,
+
         /// Also expose this server over goose roam (p2p) so paired devices can connect remotely
         #[cfg(feature = "roaming")]
         #[arg(
@@ -954,8 +960,14 @@ enum Command {
         #[arg(long, help = "WebSocket address of the relay")]
         relay: String,
 
-        #[arg(long, help = "Folder goose works in for phones")]
+        #[arg(long, help = "Folder goose works in for chats started on a phone")]
         folder: PathBuf,
+
+        #[arg(long, help = "WebSocket address of the goose to share")]
+        goose: String,
+
+        #[arg(long, help = "SHA-256 fingerprint of that goose's certificate")]
+        fingerprint: String,
     },
 
     /// Start or resume interactive chat sessions
@@ -1599,6 +1611,7 @@ struct ServeCommandArgs {
     allowed_origins: Vec<String>,
     enable_scheduler: bool,
     keep_runs: bool,
+    stop_with_stdin: bool,
     #[cfg(feature = "roaming")]
     roam: bool,
 }
@@ -1760,9 +1773,17 @@ async fn handle_serve_command(args: ServeCommandArgs) -> Result<()> {
         allowed_origins,
         enable_scheduler,
         keep_runs,
+        stop_with_stdin,
         #[cfg(feature = "roaming")]
         roam,
     } = args;
+
+    if stop_with_stdin {
+        std::thread::spawn(|| {
+            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            std::process::exit(0);
+        });
+    }
 
     let builtins = AcpBuiltinSelection::from_requested(builtins);
 
@@ -2900,6 +2921,7 @@ pub async fn cli() -> anyhow::Result<()> {
             allowed_origins,
             enable_scheduler,
             keep_runs,
+            stop_with_stdin,
             #[cfg(feature = "roaming")]
             roam,
         }) => {
@@ -2915,14 +2937,23 @@ pub async fn cli() -> anyhow::Result<()> {
                 allowed_origins,
                 enable_scheduler,
                 keep_runs,
+                stop_with_stdin,
                 #[cfg(feature = "roaming")]
                 roam,
             })
             .await
         }
         #[cfg(feature = "remote-access")]
-        Some(Command::Remote { relay, folder }) => {
-            crate::commands::remote::handle_remote_command(relay, folder).await
+        Some(Command::Remote {
+            relay,
+            folder,
+            goose,
+            fingerprint,
+        }) => {
+            // Not an argument, which other programs could read.
+            let secret = std::env::var(GOOSE_SERVER_SECRET_KEY_ENV)?;
+            let agent = goose_remote::Agent::pinned(goose, &fingerprint, secret, folder)?;
+            crate::commands::remote::handle_remote_command(relay, agent).await
         }
         Some(Command::Session {
             command: Some(cmd), ..

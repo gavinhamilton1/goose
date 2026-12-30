@@ -1,9 +1,8 @@
 # Gosling for Android (prototype)
 
 A Kotlin and Jetpack Compose app over the shared Rust core in `crates/goose-mobile`.
-It does what the [iPhone app](../ios/README.md) does: pairs with a laptop, chats
-with goose there, asks before running tools, and can stop a reply. See the
-[plan](../../../MOBILE_COMPANION_PLAN.md).
+It does what the [iPhone app](../ios/README.md) does: pairs with a laptop and
+shares its chats with goose Desktop. See the [plan](../../../MOBILE_COMPANION_PLAN.md).
 
 **Not for real use yet:** a paired phone can have goose do anything on the laptop,
 with no roles, biometric step-up or audit log.
@@ -30,7 +29,7 @@ and runs the unit tests.
 - `PhoneIdentity.kt`: the hardware-backed key. Phones without one are refused;
   debug builds make an exception for the emulator.
 - `Session.kt`: the pairing, connection and conversation.
-- `PairingScreen.kt`, `ChatScreen.kt`: the screens.
+- `PairingScreen.kt`, `ChatListScreen.kt`, `ChatScreen.kt`: the screens.
 
 Scanning uses Google Play services, so the app needs no camera permission. It also
 means Google's on-device scanner sees the pairing code. That code works once, for

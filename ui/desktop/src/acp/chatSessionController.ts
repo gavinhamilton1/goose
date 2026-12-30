@@ -180,7 +180,7 @@ async function submitMessage(
   assertNoPendingPromptCancellation(sessionId);
 
   const snapshot = acpChatSessionStore.getSnapshot(sessionId);
-  if (snapshot?.activePromptAttemptId) {
+  if (snapshot?.activePromptAttemptId || snapshot?.activeRunId) {
     return;
   }
 
@@ -241,6 +241,17 @@ function stop(sessionId: string): void {
 
   // A session load has nothing to cancel; ending it here would leave the replay fast path.
   if (snapshot?.chatState === ChatState.LoadingConversation) {
+    return;
+  }
+
+  // Started by another window or a phone, or before this window reconnected. goose says when
+  // it has stopped.
+  if (snapshot?.activeRunId) {
+    cancelAcpPermissionRequestsForSession(sessionId);
+    cancelAcpElicitationRequestsForSession(sessionId);
+    acpCancelPrompt(sessionId).catch((error) => {
+      console.warn('Failed to cancel ACP prompt:', error);
+    });
     return;
   }
 

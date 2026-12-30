@@ -134,4 +134,43 @@ describe('GooseServeLeaseRegistry', () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(store.getAcpConnectionInfo(2)).toBeNull();
   });
+
+  it('shares one goose until its last window and hold are gone', async () => {
+    const store = new GooseServeLeaseRegistry(createLogger());
+    const result = createGooseServeResult();
+    const start = vi.fn(async () => store.create(result, 'local-secret'));
+
+    const [first, second] = await Promise.all([store.holdShared(start), store.holdShared(start)]);
+    expect(start).toHaveBeenCalledOnce();
+    expect(second.lease).toBe(first.lease);
+    store.attachWindow(1, first.lease);
+    await first.release();
+    await store.releaseWindow(1);
+    expect(result.cleanup).not.toHaveBeenCalled();
+    expect(store.activeLeaseCount()).toBe(1);
+
+    await second.release();
+    await second.release();
+    expect(result.cleanup).toHaveBeenCalledOnce();
+    expect(store.activeLeaseCount()).toBe(0);
+  });
+
+  it('starts goose again once it has stopped or failed to start', async () => {
+    const store = new GooseServeLeaseRegistry(createLogger());
+    const results = [createGooseServeResult(), createGooseServeResult(), createGooseServeResult()];
+    const start = vi.fn(async () => store.create(results[start.mock.calls.length - 1], 'secret'));
+
+    const stopped = await store.holdShared(start);
+    await stopped.release();
+    const crashed = await store.holdShared(start);
+    results[1].process.emit('exit', 1, null);
+    const running = await store.holdShared(start);
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(running.lease).not.toBe(crashed.lease);
+
+    const other = new GooseServeLeaseRegistry(createLogger());
+    await expect(other.holdShared(() => Promise.reject(new Error('no')))).rejects.toThrow('no');
+    const lease = other.create(createGooseServeResult(), 'secret');
+    expect((await other.holdShared(async () => lease)).lease).toBe(lease);
+  });
 });

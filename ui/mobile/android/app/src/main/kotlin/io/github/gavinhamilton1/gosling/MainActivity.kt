@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -53,7 +54,12 @@ class MainActivity : ComponentActivity() {
                         session.returned()
                         onStopOrDispose { session.left() }
                     }
-                    if (session.laptop == null) PairingScreen(session) else ChatScreen(session)
+                    when {
+                        session.laptop == null -> PairingScreen(session)
+                        // Each chat has its own draft and place in the text.
+                        session.isInChat -> key(session.chat) { ChatScreen(session) }
+                        else -> ChatListScreen(session)
+                    }
                 }
             }
         }

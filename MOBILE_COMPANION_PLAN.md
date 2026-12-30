@@ -2,7 +2,7 @@
 
 <img src="ui/mobile/assets/gosling.svg" alt="Gosling logo" width="120">
 
-Status: proposal, 2026-12-28, based on `develop` at `250d77def`. Prototypes of the relay, the laptop side, a Remote access page in Desktop and small iPhone and Android apps exist (section 8); the rest is not built.
+Status: proposal, 2026-12-28, based on `develop` at `250d77def`. Prototypes of the relay, the laptop side, a Remote access page in Desktop and small iPhone and Android apps that share Desktop's chats exist (section 8); the rest is not built.
 
 **Goal:** Gosling, an iOS and Android app that controls goose running on your laptop or PC from anywhere, bridged by Cloudflare Workers, with security as the first constraint. It is planned as a **public release**, run as a hosted service.
 
@@ -36,9 +36,14 @@ Electron windows (React) --WebSocket/TLS, 127.0.0.1--> goose serve (Rust) --> ag
 ## 3. Changes goose needs first
 
 ### 3.1 One shared backend
-Desktop starts a separate `goose serve` for each chat window (`createChat` in `ui/desktop/src/main.ts`). Active runs and pending approvals live in that process's memory, so a phone attached to one window's server could not see or approve work in another.
+Desktop used to start a separate `goose serve` for each chat window. Active runs and pending approvals live in that process's memory, so a phone attached to one window's server could not see or approve work in another.
 
-**Change:** run one server per desktop app and attach every window to it. `GooseServeLeaseRegistry` already lets a lease hold several windows. Audit code that relies on the process working directory, since windows currently start servers in different folders. Keep the server alive in the menu bar or tray when remote access is on.
+**Status, 2026-12-30: done.** One goose serves every window and every paired phone. It stays up while a window is open or remote access is on, and stops when Desktop quits or crashes. Project hooks and recipes now follow each chat's or window's folder, because the server no longer runs in it. A window connected to an external goose doesn't share, so remote access can't be turned on there.
+
+Consequences:
+- Closing a window no longer stops its task while another window, or remote access, keeps goose running.
+- If goose itself crashes, every window loses it, not just one.
+- Scheduled jobs that relied on the server's folder now start in the home folder.
 
 ### 3.2 Runs that outlive a connection
 By default goose cancels a run when the connection that prompted it drops.
@@ -51,21 +56,20 @@ Still to do:
 - A limit on how long a run, or an approval, may go unattended.
 - Runs don't survive goose itself restarting.
 
-**Gosling uses this.** Desktop runs one `goose remote` process for all phones. It holds both goose and the relay connection, so they always end together, including when Desktop quits or crashes. A phone's new connection replaces its old one, once goose has let go of the chat. Both apps reopen the last chat on return. Revoking a phone ends its connection and stops every task in the chats it used; the bridge asks goose until that is confirmed, and shuts goose down if it isn't within about 10 seconds.
+**Gosling uses this.** Desktop runs one `goose remote` process that connects all phones to Desktop's own goose. It ends when Desktop or goose does. A phone's new connection replaces its old one, once goose has let go of the chat. Both apps reopen the last chat on return. Revoking a phone ends its connection and stops the tasks in chats where it sent a message or answered an approval, but not in chats it only read. If goose doesn't confirm that within about 10 seconds, remote access turns off and Desktop says to quit goose.
 
 The bridge also lets through only the six ACP methods the apps use, and drops any MCP servers a phone supplies, because goose would start those as commands without asking. For the same reason it drops the extra settings a phone can attach to a new chat, such as a recipe.
 
-**Phone chats are separate for now.** The laptop marks chats started on a phone and refuses to open any other for a phone. Desktop doesn't list phone chats. Sharing chats needs sections 3.1 and 3.3.
+**Phones and Desktop share one list of chats.** A paired phone can read and continue every chat Desktop lists. A chat it starts uses the folder chosen on the Remote access page; any other chat keeps its own folder. Sub-agent and other internal sessions stay hidden from phones.
 
 ### 3.3 Several clients on one session
-Streamed output and approval requests go only to the connection that sent the prompt. A failed approval request becomes a cancel.
+Streamed output and approval requests went only to the connection that sent the prompt.
 
-**Change:**
-- Number session events and keep a bounded log, so a client can subscribe with "everything after N". If the log has rolled over, reload the session.
-- Send approvals and questions to all attached clients. The first valid answer wins and the others see it resolved.
-- Hold approvals while no client is attached, up to a configurable timeout. Expiry means **deny**.
+**Status, 2026-12-30: works with `--keep-runs`.** Every client that has a chat open gets its prompts, output and approvals live. The first answer to an approval wins and disappears from the others. Any client can stop a run. Clients also hear when the list, a title or a chat's history changes. If a client falls behind or the history was edited, goose tells it to load the chat again; this replaces the numbered event log planned earlier.
 
-These also improve the desktop alone, for example by letting a run survive a window reload.
+Still to do:
+- A limit on how long an approval may wait unattended. Expiry must mean **deny**.
+- Questions asked by extensions. Desktop shows them; the phone apps don't yet.
 
 ## 4. Architecture
 
@@ -97,7 +101,7 @@ These also improve the desktop alone, for example by letting a run survive a win
 ### 4.2 Laptop
 A new crate, `crates/goose-remote`, runs inside `goose serve` behind a `--remote` flag. It connects to the server in-process through the same kind of stream interface as `AcpStreamServer`, so the localhost port and shared secret are never exposed. Desktop gets a **Remote access** page with pairing, devices, permissions, activity and an off switch. It is **off by default**.
 
-**Status, 2026-12-29: a first version works.** It has pairing, the device list, removal and an off switch, also in the tray. Approval is a native dialog opened by Desktop's main process, so page content can't approve a phone. The crate runs in its own `goose remote` process rather than inside `goose serve --remote`. Its goose still listens on a random localhost port with a random secret. Not built: the OS login prompt, roles, activity, and a packaged Windows, Linux or macOS build that includes it.
+**Status, 2026-12-30: a first version works.** It has pairing, the device list, removal and an off switch, also in the tray. Approval is a native dialog opened by Desktop's main process, so page content can't approve a phone. The crate runs in its own `goose remote` process rather than inside `goose serve --remote`. It reaches Desktop's goose over a random localhost port, with a random secret and a pinned certificate. Not built: the OS login prompt, roles, activity, and a packaged Windows, Linux or macOS build that includes it.
 
 ### 4.3 Mobile
 Two native apps over one shared Rust core.
@@ -343,6 +347,8 @@ Learned while building:
 **Phase 1: goose foundation**
 - Shared backend, detached runs, event replay, multi-client approvals.
 - *Gate:* two desktop clients can watch one run, either can approve, and killing one doesn't stop it. Existing tests pass.
+
+*Status, 2026-12-30: gate passed on macOS with a stand-in model, using two Desktop windows and the iPhone and Android apps in simulators. Limits on unattended runs are still to do.*
 
 **Phase 2: secure bridge, no app yet**
 - `goose-remote`, the Worker, pairing, policy gate, step-up, revocation, audit and the Desktop page. Drive it with a command-line test client.

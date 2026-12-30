@@ -4,7 +4,7 @@
 mod connection;
 mod phone;
 
-pub use connection::{AgentInfo, Connection, Event};
+pub use connection::{AgentInfo, Chat, ChatPage, Connection, Event};
 pub use phone::{PairedLaptop, PairingScreen, Phone, PhoneKey};
 
 uniffi::setup_scaffolding!();

@@ -14,16 +14,18 @@ phone --WebSocket--> relay (services/remote-relay) <--WebSocket-- laptop
 - `transport.rs`: carries that stream over the relay, with flow control.
 - `host.rs` / `device.rs`: the laptop and phone ends.
 - `agent.rs`: connects phones to one lasting goose, lets through only what the apps
-  need, keeps phone chats separate, and stops a revoked phone's tasks.
+  need, and stops a revoked phone's tasks.
+- `tls.rs`: the pinned connection to a goose on this computer.
 - `IdentitySigner`: implement this to keep the phone's key in hardware.
 
 Closing either direction closes the whole connection.
 
 goose Desktop uses this through **Settings > Remote access**. It runs `goose remote`,
-which hosts goose and the connection in one process, so ending it ends everything.
-Desktop controls it over stdin and stdout, and it stops if Desktop goes away.
+which connects phones to the goose that Desktop's windows use. Desktop controls it
+over stdin and stdout, and it stops if Desktop or goose goes away.
 
-Phones see only chats started on phones, and Desktop doesn't list those.
+Phones and Desktop show the same chats. **A paired phone can read and continue all of
+them**, but not internal ones such as sub-agents'.
 
 ## Try it without Desktop
 

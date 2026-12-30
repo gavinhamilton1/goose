@@ -227,6 +227,7 @@ impl TestPipeline {
                 },
                 cancel,
                 services.runtime.steer_queue(&self.session_id),
+                self.hook_manager.clone(),
             )
             .await
             .expect("state machine should build")

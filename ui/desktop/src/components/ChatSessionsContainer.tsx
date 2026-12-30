@@ -5,6 +5,7 @@ import { ChatType } from '../types/chat';
 import { UserInput } from '../types/message';
 import { subscribeToAcpRecovery } from '../acp/acpConnection';
 import { acpChatSessionController } from '../acp/chatSessionController';
+import { acpChatSessionActions } from '../acp/chatSessionStore';
 import type { LiveVoiceController } from '../liveVoice/useLiveVoice';
 
 interface ChatSessionsContainerProps {
@@ -46,6 +47,8 @@ export default function ChatSessionsContainer({
       if (recovering) {
         return;
       }
+      // Other windows and phones may have changed these while the connection was lost.
+      acpChatSessionActions.retainSnapshots(sessionIdsRef.current);
       for (const sessionId of sessionIdsRef.current) {
         void acpChatSessionController.restoreSession(sessionId);
       }

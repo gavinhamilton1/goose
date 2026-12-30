@@ -6,6 +6,8 @@ export enum AppEvents {
   SESSION_EXTENSIONS_LOADED = 'session-extensions-loaded',
   SESSION_DELETED = 'session-deleted',
   SESSION_RENAMED = 'session-renamed',
+  /** Another window or a paired phone added, removed or changed a chat. */
+  SESSION_LIST_CHANGED = 'session-list-changed',
   SESSION_FORKED = 'session-forked',
   SESSION_STATUS_UPDATE = 'session-status-update',
   ADD_ACTIVE_SESSION = 'add-active-session',

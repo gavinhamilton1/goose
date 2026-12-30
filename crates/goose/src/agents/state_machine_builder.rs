@@ -277,6 +277,7 @@ pub(crate) fn build_agent_state_machine<'a>(
     handoff_memo: Option<String>,
     services: Arc<StateMachineServices>,
     steer_queue: SteerQueue,
+    hook_manager: HookManager,
     stop_hook_block_cap: u32,
     cancel: CancellationToken,
 ) -> StateMachine<'a, Session, GooseEffect> {
@@ -328,10 +329,7 @@ pub(crate) fn build_agent_state_machine<'a>(
         Arc::new(turn) as Arc<dyn Operation<_, _>>,
         Arc::new(ExitOnErrorOperation),
         Arc::new(SteerOperation::new(steer_queue)),
-        Arc::new(StopHookOperation::new(
-            services.hook_manager.clone(),
-            stop_hook_block_cap,
-        )),
+        Arc::new(StopHookOperation::new(hook_manager, stop_hook_block_cap)),
     ]);
     StateMachine::new(steps.into_iter().map(Step::Operation).collect(), cancel)
 }

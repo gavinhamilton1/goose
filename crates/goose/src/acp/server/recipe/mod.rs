@@ -70,6 +70,14 @@ impl AcpConnection {
         Ok(resolved)
     }
 
+    /// The folder whose own recipes this client sees.
+    fn project_folder(&self) -> Result<PathBuf, agent_client_protocol::Error> {
+        match self.client_project_folder.get() {
+            Some(folder) => Ok(folder.clone()),
+            None => std::env::current_dir().internal_err(),
+        }
+    }
+
     async fn resolve_recipe_path_by_id(
         &self,
         id: &str,
@@ -77,7 +85,7 @@ impl AcpConnection {
         if let Some(path) = self.recipe_path_cache.lock().await.get(id).cloned() {
             return Ok(path);
         }
-        let map: HashMap<String, PathBuf> = list_recipe_file_manifests()
+        let map: HashMap<String, PathBuf> = list_recipe_file_manifests(&self.project_folder()?)
             .unwrap_or_default()
             .into_iter()
             .map(|manifest| (manifest.id, manifest.file_path))
@@ -143,7 +151,8 @@ impl AcpConnection {
         &self,
         _req: ListRecipesRequest,
     ) -> Result<ListRecipesResponse, agent_client_protocol::Error> {
-        let manifests = list_recipe_file_manifests().internal_err_ctx("Failed to list recipes")?;
+        let manifests = list_recipe_file_manifests(&self.project_folder()?)
+            .internal_err_ctx("Failed to list recipes")?;
         let recipe_file_hash_map: HashMap<_, _> = manifests
             .iter()
             .map(|manifest| (manifest.id.clone(), manifest.file_path.clone()))

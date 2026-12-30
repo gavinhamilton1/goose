@@ -3306,7 +3306,7 @@
     "defaultMessage": "已配对的手机"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "手机只能看到在手机上开始的聊天，看不到你在这里的聊天。"
+    "defaultMessage": "已配对的手机会显示与此应用相同的聊天，并且可以阅读和继续所有聊天。"
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "配对二维码"

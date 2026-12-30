@@ -1,4 +1,5 @@
 use super::*;
+use crate::agents::session_news::SessionNews;
 
 impl AcpConnection {
     pub(super) async fn on_update_working_dir(
@@ -103,6 +104,14 @@ impl AcpConnection {
             .await
             .internal_err()?;
         self.services.release_session(&session_id).await;
+        self.open_sessions().remove(&session_id);
+        // Its ID can be given to a new session, which must not show up in clients that still
+        // have this one open.
+        self.tell(SessionNews::HistoryChanged {
+            connection: self.connection_id,
+            session_id: session_id.clone(),
+        });
+        self.tell_list_changed(&session_id);
         Ok(DeleteSessionResponse::new())
     }
 
@@ -139,6 +148,7 @@ impl AcpConnection {
             .await
             .internal_err()?;
 
+        self.tell_list_changed(&session.id);
         let msg_count = session.message_count as u64;
 
         Ok(ImportSessionResponse {
@@ -193,6 +203,10 @@ impl AcpConnection {
             .truncate_conversation(session_id, req.truncate_from)
             .await
             .internal_err()?;
+        self.tell(SessionNews::HistoryChanged {
+            connection: self.connection_id,
+            session_id: session_id.to_string(),
+        });
         Ok(EmptyResponse {})
     }
 
@@ -232,6 +246,19 @@ impl AcpConnection {
             .apply()
             .await
             .map_err(|e| agent_client_protocol::Error::internal_error().data(e.to_string()))?;
+        let session = self
+            .services
+            .session_manager
+            .get_session(&req.session_id, false)
+            .await
+            .internal_err()?;
+        self.tell(SessionNews::Renamed(crate::session::SessionNameUpdate {
+            session_id: session.id,
+            name: session.name,
+            updated_at: session.updated_at,
+            message_count: session.message_count,
+            user_set_name: session.user_set_name,
+        }));
         Ok(EmptyResponse {})
     }
 
@@ -247,6 +274,7 @@ impl AcpConnection {
             .await
             .internal_err()?;
         self.services.release_session(&req.session_id).await;
+        self.tell_list_changed(&req.session_id);
         Ok(EmptyResponse {})
     }
 
@@ -261,6 +289,7 @@ impl AcpConnection {
             .apply()
             .await
             .internal_err()?;
+        self.tell_list_changed(&req.session_id);
         Ok(EmptyResponse {})
     }
 }

@@ -3306,7 +3306,7 @@
     "defaultMessage": "Gekoppelte Telefone"
   },
   "remoteAccessSection.phonesDescription": {
-    "defaultMessage": "Telefone sehen nur Chats, die auf Telefonen begonnen wurden, nicht deine Chats hier."
+    "defaultMessage": "Gekoppelte Telefone zeigen dieselben Chats wie diese App. Sie können alle lesen und fortsetzen."
   },
   "remoteAccessSection.pictureLabel": {
     "defaultMessage": "QR-Code zum Koppeln"

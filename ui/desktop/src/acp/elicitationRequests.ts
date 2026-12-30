@@ -19,6 +19,8 @@ export interface AcpElicitationRequest {
   sessionId: string;
   request: SessionScopedFormElicitationRequest;
   requester?: string;
+  /** goose's own ID for the question. */
+  questionId?: string;
 }
 
 interface PendingElicitationRequest {
@@ -39,12 +41,14 @@ export async function requestAcpElicitation(
   }
 
   const goose = request._meta?.goose;
+  const questionId = isRecord(goose) ? goose.questionId : undefined;
   const requester = isManagedBackend && isRecord(goose) ? goose.elicitationRequester : undefined;
   const elicitationRequest: AcpElicitationRequest = {
     id: `acp_elicitation_${uuidv7()}`,
     sessionId: request.sessionId,
     request,
     requester: typeof requester === 'string' ? requester.trim() || undefined : undefined,
+    questionId: typeof questionId === 'string' ? questionId : undefined,
   };
   const key = elicitationRequestKey(elicitationRequest.sessionId, elicitationRequest.id);
 
@@ -93,6 +97,23 @@ export function resolveAcpElicitationRequest(
   );
   pending.resolve(acceptedElicitationResponse(userData));
   return true;
+}
+
+/** Takes away a question that was answered somewhere else. */
+export function dismissAcpElicitationRequest(sessionId: string, questionId: string): void {
+  for (const [key, pending] of pendingRequests) {
+    if (pending.request.sessionId === sessionId && pending.request.questionId === questionId) {
+      pendingRequests.delete(key);
+      clearTimeout(pending.timeoutId);
+      acpChatSessionActions.setElicitationStatus(sessionId, pending.request.id, 'submitted');
+      acpChatSessionActions.resolveUserInputRequest(
+        sessionId,
+        acpElicitationUserInputRequestId(pending.request.id)
+      );
+      // goose ignores this, as it has its answer.
+      pending.resolve(cancelledElicitationResponse());
+    }
+  }
 }
 
 export function cancelAcpElicitationRequestsForSession(sessionId: string): void {

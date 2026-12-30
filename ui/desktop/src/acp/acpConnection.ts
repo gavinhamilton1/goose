@@ -138,6 +138,8 @@ async function openConnection(generation: number): Promise<AcpConnection> {
     throw new Error('ACP URL is not available');
   }
 
+  const projectFolder = window.appConfig.get('GOOSE_WORKING_DIR');
+
   // Electron treats an explicitly passed undefined protocol as a subprotocol.
   const stream = createWebSocketStream(backend.acpUrl, { protocols: [] });
   const client = connectGooseAcpClient(stream, createClientCallbacks(backend.isManagedBackend));
@@ -152,6 +154,8 @@ async function openConnection(generation: number): Promise<AcpConnection> {
             goose: {
               mcpHostCapabilities: DEFAULT_GOOSE_MCP_HOST_CAPABILITIES,
               customNotifications: true,
+              sessionListChanges: true,
+              ...(backend.isManagedBackend && projectFolder ? { projectFolder } : {}),
               recipeParameterRequests: true,
             },
           },

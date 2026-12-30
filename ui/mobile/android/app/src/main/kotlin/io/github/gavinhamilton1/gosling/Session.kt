@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import gosling.core.Chat
 import gosling.core.Connection
 import gosling.core.Event
 import gosling.core.PairedLaptop
@@ -18,6 +19,8 @@ import gosling.core.Phone
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -28,6 +31,8 @@ data class ChatItem(
 ) {
     enum class Kind { USER, GOOSE, TOOL_RUNNING, TOOL_SUCCEEDED, TOOL_FAILED, NOTICE }
 }
+
+val Chat.name get() = title.ifEmpty { "Untitled chat" }
 
 data class Approval(val id: String, val title: String, val details: String)
 
@@ -56,17 +61,34 @@ class Session(application: Application) : AndroidViewModel(application) {
     var problem by mutableStateOf<String?>(null)
     val items = mutableStateListOf<ChatItem>()
     val approvals = mutableStateListOf<Approval>()
+    val chats = mutableStateListOf<Chat>()
+    var isLoadingChats by mutableStateOf(false)
+        private set
 
-    private var phone: Phone? = null
-    private var connection: Connection? = null
-    private var chat: String? = saved.getString("chat", null)
-        set(value) {
-            field = value
+    private val openChat = mutableStateOf(saved.getString("chat", null))
+
+    /** The chat on screen, null for one that hasn't been started yet. */
+    var chat: String?
+        get() = openChat.value
+        private set(value) {
+            openChat.value = value
             saved.edit { putString("chat", value) }
         }
 
-    /** The items on screen predate this connection, and are about to be sent again. */
+    /** Whether a chat is on screen, rather than the list of them. */
+    var isInChat by mutableStateOf(chat != null)
+        private set
+
+    private var phone: Phone? = null
+    private var connection: Connection? = null
+    private var nextPage: String? = null
+    private var refresh: Job? = null
+
+    /** What is on screen is about to be sent again, from the beginning. */
     private var isStale = false
+
+    /** How often the chat on screen was left. */
+    private var departures = 0
     private var leftAt: Long? = null
 
     fun pair(code: String) {
@@ -109,11 +131,8 @@ class Session(application: Application) : AndroidViewModel(application) {
             if (this@Session.laptop != laptop) return@launch opened.close()
             connection = opened
             status = Status.Connected("goose ${opened.agent().version}")
-            chat?.let {
-                isOpening = true
-                isStale = true
-                attempt { openChat(it) }
-            }
+            reopen()
+            refreshChats()
             follow(opened)
         }
     }
@@ -130,10 +149,90 @@ class Session(application: Application) : AndroidViewModel(application) {
         leftAt = SystemClock.elapsedRealtime()
     }
 
+    val title: String
+        get() = when (val id = chat) {
+            null -> "New chat"
+            else -> chats.find { it.id == id }?.name ?: "goose"
+        }
+
     fun startNewChat() {
-        if (isWorking || isOpening) return
+        leaveChat()
+        isInChat = true
+    }
+
+    fun open(chat: Chat) {
+        leaveChat()
+        this.chat = chat.id
+        isInChat = true
+        reopen()
+    }
+
+    /** Back to the list. goose keeps working on the chat. */
+    fun closeChat() {
+        leaveChat()
+        isInChat = false
+    }
+
+    private fun leaveChat() {
+        connection?.leaveChat()
+        departures++
         chat = null
         items.clear()
+        approvals.clear()
+        isWorking = false
+        isOpening = false
+        isStale = false
+    }
+
+    private fun reopen() {
+        val connection = connection ?: return
+        val chat = chat ?: return
+        isOpening = true
+        isStale = true
+        try {
+            connection.openChat(chat)
+        } catch (error: Exception) {
+            isOpening = false
+            notice(explain(error))
+        }
+    }
+
+    /** Loads the list again, as far as it was loaded before. */
+    fun refreshChats() {
+        refresh?.cancel()
+        refresh = viewModelScope.launch {
+            // Changes come in bursts.
+            if (chats.isNotEmpty()) delay(300)
+            loadChats(atLeast = chats.size, after = null)
+        }
+    }
+
+    fun loadMoreChats() {
+        val start = nextPage ?: return
+        if (isLoadingChats) return
+        viewModelScope.launch { loadChats(atLeast = chats.size + 1, after = start) }
+    }
+
+    private suspend fun loadChats(atLeast: Int, after: String?) {
+        val connection = connection ?: return
+        isLoadingChats = true
+        try {
+            val loaded = if (after == null) mutableListOf() else chats.toMutableList()
+            var next = after
+            do {
+                val page = connection.listChats(next)
+                loaded += page.chats.filter { chat -> loaded.none { it.id == chat.id } }
+                next = page.next
+            } while (next != null && loaded.size < atLeast)
+            if (this.connection !== connection) return
+            chats.clear()
+            chats += loaded
+            nextPage = next
+        } catch (error: Exception) {
+            if (this.connection === connection) problem = explain(error)
+        } finally {
+            isLoadingChats = false
+        }
     }
 
     fun send(text: String) {
@@ -141,13 +240,18 @@ class Session(application: Application) : AndroidViewModel(application) {
         if (isWorking || isOpening) return
         isWorking = true
         items += ChatItem(ChatItem.Kind.USER, text)
+        val departures = departures
         viewModelScope.launch {
             try {
-                val chat = chat ?: connection.startChat().also { chat = it }
-                connection.sendPrompt(chat, text)
+                val target = chat ?: connection.startChat().also {
+                    if (departures == this@Session.departures) chat = it
+                }
+                connection.sendPrompt(target, text)
             } catch (error: Exception) {
+                val reason = explain(error)
+                if (departures != this@Session.departures) return@launch
                 isWorking = false
-                notice(explain(error))
+                notice(reason)
             }
         }
     }
@@ -169,10 +273,11 @@ class Session(application: Application) : AndroidViewModel(application) {
      */
     fun forget() {
         hangUp()
-        chat = null
+        closeChat()
         save(null)
         laptop = null
-        items.clear()
+        chats.clear()
+        nextPage = null
         problem = null
         status = Status.Disconnected
     }
@@ -218,11 +323,22 @@ class Session(application: Application) : AndroidViewModel(application) {
     }
 
     private fun handle(event: Event) {
+        if (event is Event.ChatsChanged) return refreshChats()
+        // Said in a chat that was on screen before.
+        if (chat == null) return
         if (isStale) {
+            if (event !is Event.Opening && event !is Event.OpenFailed) return
             isStale = false
-            items.clear()
         }
         when (event) {
+            is Event.Opening -> {
+                items.clear()
+                approvals.clear()
+                isWorking = false
+            }
+            is Event.Outdated -> reopen()
+            is Event.ApprovalEnded -> approvals.removeAll { it.id == event.id }
+            is Event.ChatsChanged -> Unit
             is Event.UserText -> items += ChatItem(ChatItem.Kind.USER, event.text)
             is Event.Working -> isWorking = true
             is Event.Opened -> {
@@ -232,7 +348,8 @@ class Session(application: Application) : AndroidViewModel(application) {
             is Event.OpenFailed -> {
                 isOpening = false
                 chat = null
-                notice("Your last chat couldn't be reopened. ${event.message}")
+                items.clear()
+                notice("This chat couldn't be opened. ${event.message}")
             }
             is Event.Text -> {
                 val last = items.lastOrNull()
